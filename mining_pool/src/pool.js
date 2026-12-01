@@ -186,18 +186,6 @@ function nBitsToTarget(nBits) {
   return target;
 }
 
-const DIFF1_TARGET = BigInt('0x00000000ffff0000000000000000000000000000000000000000000000000000');
-
-// ====== Difficulty -> target (256-bit BE Buffer) ======
-function difficultyToTarget(diff) {
-  const safeDiff = Number(diff);
-  if (!Number.isFinite(safeDiff) || safeDiff <= 0) return Buffer.alloc(32, 0);
-  const scaledDiff = BigInt(Math.max(1, Math.round(safeDiff * 1000000)));
-  const targetInt = (DIFF1_TARGET * 1000000n) / scaledDiff;
-  const hex = targetInt.toString(16).padStart(64, '0').slice(-64);
-  return Buffer.from(hex, 'hex');
-}
-
 // Stratum format helper for prevHash
 function formatPrevHashForStratum(hex) {
   const buf = Buffer.from(hex, 'hex').reverse(); // To LE
@@ -312,7 +300,6 @@ function minerHashrate(miner) {
 const activeSockets = new Set();
 let poolState = {
   blockTemplate: null,
-  recentJobs: new Map(),
   miners: new Map(),
   totalHashrate: 0,
   blocksFound: 0,
@@ -320,6 +307,7 @@ let poolState = {
   poolWallet: process.env.POOL_WALLET || '',
   fee: parseFloat(process.env.POOL_FEE || '0'),
   startTime: Date.now(),
+  recentJobs: new Map(),
 };
 
 // ====== Solo state ======
@@ -360,20 +348,10 @@ const stratumServer = net.createServer((socket) => {
   let diffOverridden = false; // true = user set d=XXXX, skip auto-vardiff
   let shareTimestamps = [];   // rolling window for vardiff calculation
   let vardiffTimer = null;
-  socket._stratumDiff = socketDiff;
-  socket._prevStratumDiff = socketDiff;
-  socket._prevDiffExpiresAt = 0;
-  socket._submittedShares = new Set();
-  socket._lastJobId = null;
 
   // Send a difficulty update to this specific socket
   function sendDifficulty(diff) {
-    if (diff !== socketDiff) {
-      socket._prevStratumDiff = socketDiff;
-      socket._prevDiffExpiresAt = Date.now() + 60000;
-    }
     socketDiff = diff;
-    socket._stratumDiff = diff;
     socket.write(JSON.stringify({ id: null, method: 'mining.set_difficulty', params: [diff] }) + "\n");
     if (workerName && poolState.miners.has(workerName)) {
       poolState.miners.get(workerName).difficulty = diff;
@@ -538,7 +516,7 @@ function sendWork(socket, cleanJobs = true) {
       t.version,
       t.nBits,
       t.nTime,
-      cleanJobs, // false on same-block tx refresh, true on new block or initial work
+      cleanJobs, // clean jobs only on initial connect or new block
     ],
   }) + "\n");
 }
@@ -557,19 +535,9 @@ const soloStratumServer = net.createServer((socket) => {
   let diffOverridden = false;
   let shareTimestamps = [];
   let vardiffTimer = null;
-  socket._stratumDiff = socketDiff;
-  socket._prevStratumDiff = socketDiff;
-  socket._prevDiffExpiresAt = 0;
-  socket._submittedShares = new Set();
-  socket._lastJobId = null;
 
   function sendSoloDifficulty(diff) {
-    if (diff !== socketDiff) {
-      socket._prevStratumDiff = socketDiff;
-      socket._prevDiffExpiresAt = Date.now() + 60000;
-    }
     socketDiff = diff;
-    socket._stratumDiff = diff;
     socket.write(JSON.stringify({ id: null, method: 'mining.set_difficulty', params: [diff] }) + "\n");
     if (workerName && soloState.miners.has(workerName)) {
       soloState.miners.get(workerName).difficulty = diff;
@@ -654,7 +622,6 @@ const soloStratumServer = net.createServer((socket) => {
               coinbase1: null, coinbase2: null,
               resolvedAddress: '',
               jobId: crypto.randomBytes(4).toString('hex'),
-              recentJobs: new Map(),
             };
             soloState.miners.set(workerName, soloMinerEntry);
             socket.write(JSON.stringify({ id: message.id, result: true, error: null }) + "\n");
@@ -670,16 +637,7 @@ const soloStratumServer = net.createServer((socket) => {
                   const { coinbase1, coinbase2 } = await buildSoloCoinbase(minerAddress, poolState.blockTemplate.rawTemplate);
                   soloMinerEntry.coinbase1 = coinbase1;
                   soloMinerEntry.coinbase2 = coinbase2;
-                  soloMinerEntry.recentJobs.set(soloMinerEntry.jobId, {
-                    jobId: soloMinerEntry.jobId,
-                    coinbase1,
-                    coinbase2,
-                    template: poolState.blockTemplate,
-                    createdAt: Date.now(),
-                    isGraceStale: false,
-                    graceUntil: null,
-                  });
-                  if (!socket.destroyed) sendSoloWork(socket, soloMinerEntry, true);
+                  if (!socket.destroyed) sendSoloWork(socket, soloMinerEntry);
                   console.log('[SOLO] Custom coinbase built and work sent to %s', sanitizeLog(workerName));
                 }
               } catch (e) {
@@ -722,47 +680,23 @@ const soloStratumServer = net.createServer((socket) => {
 
 soloStratumServer.listen(3334, () => console.log('Solo Stratum server ready on port 3334'));
 
-// ====== Shared per-socket duplicate (headerHash) & share difficulty verification ======
-function verifyShareHashAndDifficulty(socket, worker, jobId, headerHash) {
+// Helper: per-socket share deduplication including extraNonce1 and version-rolling bits (params[5])
+function isDuplicateShare(socket, message, extraNonce1) {
+  const [_w, jobId, extraNonce2, nTime, nonce] = message.params;
+  const versionBits = message.params.length > 5 && message.params[5] ? message.params[5] : '';
+  const shareKey = `${String(extraNonce1).toLowerCase()}:${String(jobId).toLowerCase()}:${String(extraNonce2).toLowerCase()}:${String(nTime).toLowerCase()}:${String(nonce).toLowerCase()}:${String(versionBits).toLowerCase()}`;
   if (!socket._submittedShares) socket._submittedShares = new Set();
-  if (socket._lastJobId !== jobId) {
-    socket._submittedShares.clear();
-    socket._lastJobId = jobId;
-  }
-
-  const hashKey = headerHash.toString('hex');
-  if (socket._submittedShares.has(hashKey)) {
-    return { ok: false, error: [22, 'Duplicate share', null] };
-  }
-
-  const currentDiff = socket._stratumDiff || worker.difficulty || VARDIFF.startDiff;
-  let acceptedDiff = null;
-
-  if (hashMeetsTarget(headerHash, difficultyToTarget(currentDiff))) {
-    acceptedDiff = currentDiff;
-  } else if (
-    socket._prevDiffExpiresAt &&
-    Date.now() <= socket._prevDiffExpiresAt &&
-    socket._prevStratumDiff &&
-    socket._prevStratumDiff < currentDiff &&
-    hashMeetsTarget(headerHash, difficultyToTarget(socket._prevStratumDiff))
-  ) {
-    acceptedDiff = socket._prevStratumDiff;
-  }
-
-  if (acceptedDiff === null) {
-    return { ok: false, error: [23, 'Low difficulty share', null] };
-  }
-
-  socket._submittedShares.add(hashKey);
-  return { ok: true, acceptedDiff };
+  if (socket._submittedShares.size > 5000) socket._submittedShares.clear();
+  if (socket._submittedShares.has(shareKey)) return true;
+  socket._submittedShares.add(shareKey);
+  return false;
 }
 
 // ====== Solo share handler ======
 async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
   let worker = soloState.miners.get(workerName) || soloState.miners.get(message.params[0]);
   if (!worker) {
-    worker = { shares: 0, validShares: 0, invalidShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, difficulty: socket._stratumDiff || VARDIFF.startDiff, coinbase1: null, coinbase2: null };
+    worker = { shares: 0, validShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, difficulty: VARDIFF.startDiff, coinbase1: null, coinbase2: null };
     soloState.miners.set(message.params[0], worker);
   }
   workerName = message.params[0];
@@ -770,13 +704,13 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
   const [_w, jobId, extraNonce2, nTime, nonce] = message.params;
   const safeJobId = String(jobId).replace(/[\r\n]/g, '').substring(0, 32);
 
-  // â”€â”€ SHARE DEDUPLICATION (Fix: case-variant replay attack) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Duplicate + difficulty checks run in verifyShareHashAndDifficulty() after headerHash is computed
+  if (isDuplicateShare(socket, message, extraNonce1)) {
+    console.log('[SOLO DUP] %s job=%s en2=%s nTime=%s nonce=%s vbits=%s', sanitizeLog(workerName), safeJobId, String(extraNonce2), String(nTime), String(nonce), String(message.params[5] || ''));
+    socket.write(JSON.stringify({ id: message.id, result: null, error: [22, 'Duplicate share', null] }) + "\n");
+    return;
+  }
 
-
-  // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-  // Look up recent jobs (same-block 30s refreshes + 15s grace window on block changes)
+  // Look up current or recent jobs (5m same-block retention + 15s grace on block change)
   const soloJob = worker.recentJobs?.get(jobId) || (worker.jobId === jobId && poolState.blockTemplate ? {
     jobId,
     coinbase1: worker.coinbase1,
@@ -819,21 +753,13 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
     const header = buildBlockHeader(finalVersion, t.prevHashBE, merkleRoot.toString('hex'), nTime, t.nBits, nonce);
     const headerHash = sha256d(header);
 
-    const check = verifyShareHashAndDifficulty(socket, worker, jobId, headerHash);
-    if (!check.ok) {
-      worker.shares++;
-      worker.invalidShares = (worker.invalidShares || 0) + 1;
-      socket.write(JSON.stringify({ id: message.id, result: null, error: check.error }) + "\n");
-      return;
-    }
-
     worker.validShares++;
     worker.shares++;
     worker.lastSeen = Date.now();
 
     // Track share for real hashrate calculation
     if (!worker.shareHistory) worker.shareHistory = [];
-    worker.shareHistory.push({ t: Date.now(), d: check.acceptedDiff });
+    worker.shareHistory.push({ t: Date.now(), d: worker.difficulty });
     const hCutoff = Date.now() - 300000;
     while (worker.shareHistory.length > 0 && worker.shareHistory[0].t < hCutoff) worker.shareHistory.shift();
 
@@ -841,9 +767,7 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
 
     const networkTarget = nBitsToTarget(t.nBits);
     if (!soloJob.isGraceStale && hashMeetsTarget(headerHash, networkTarget)) {
-      handleSoloBlockFound(header, coinbaseHex, workerName, t).catch((err) => {
-        console.error('[SOLO] Block submission error:', err.message);
-      });
+      await handleSoloBlockFound(header, coinbaseHex, workerName);
     }
 
     // Save hashrate snapshot in background so batched TCP shares never stall on TNS/Redis
@@ -890,17 +814,18 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
   // Sanitize jobId to prevent log injection vulnerabilities
   const safeJobId = String(jobId).replace(/[\r\n]/g, '').substring(0, 32);
 
-  // â”€â”€ SHARE DEDUPLICATION (Fix: case-variant replay attack) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  // Normalize all fields to lowercase so nNonce=abcd and nNonce=ABCD are treated as identical
-  // Duplicate + difficulty checks run in verifyShareHashAndDifficulty() after headerHash is computed
+  if (isDuplicateShare(socket, message, extraNonce1)) {
+    console.log('[SOLO DUP] %s job=%s en2=%s nTime=%s nonce=%s vbits=%s', sanitizeLog(workerName), safeJobId, String(extraNonce2), String(nTime), String(nonce), String(message.params[5] || ''));
+    socket.write(JSON.stringify({ id: message.id, result: null, error: [22, 'Duplicate share', null] }) + "\n");
+    return;
+  }
 
+  const recentJob = poolState.recentJobs.get(jobId);
+  const t = (poolState.blockTemplate && poolState.blockTemplate.jobId === jobId)
+    ? poolState.blockTemplate
+    : (recentJob && (!recentJob.graceUntil || Date.now() <= recentJob.graceUntil) ? recentJob.template : null);
 
-  // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-  // Look up recent jobs (same-block 30s refreshes + 15s grace window on block changes)
-  const t = poolState.recentJobs?.get(jobId) || (poolState.blockTemplate?.jobId === jobId ? poolState.blockTemplate : null);
-
-  if (!t || (t.graceUntil && Date.now() > t.graceUntil)) {
+  if (!t) {
     console.log(`[DEBUG] Share rejected: Job not found (Miner sent: ${safeJobId}, Current: ${poolState.blockTemplate?.jobId})`);
     socket.write(JSON.stringify({ id: message.id, result: null, error: [21, 'Job not found', null] }) + "\n");
     return;
@@ -932,40 +857,21 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
     // Compute SHA256d of the header
     const headerHash = sha256d(header);
 
-    const check = verifyShareHashAndDifficulty(socket, worker, jobId, headerHash);
-    if (!check.ok) {
-      worker.shares++;
-      worker.invalidShares = (worker.invalidShares || 0) + 1;
-      socket.write(JSON.stringify({ id: message.id, result: null, error: check.error }) + "\n");
-      return;
-    }
-
     worker.validShares++;
     worker.shares++;
     worker.lastSeen = Date.now();
 
     // Track share for real hashrate calculation
     if (!worker.shareHistory) worker.shareHistory = [];
-    worker.shareHistory.push({ t: Date.now(), d: check.acceptedDiff });
+    worker.shareHistory.push({ t: Date.now(), d: worker.difficulty });
     const hCutoff = Date.now() - 300000; // keep last 5 minutes
     while (worker.shareHistory.length > 0 && worker.shareHistory[0].t < hCutoff) worker.shareHistory.shift();
 
     socket.write(JSON.stringify({ id: message.id, result: true, error: null }) + "\n");
 
-    // Check if meets network block difficulty (powLimit or t.nBits)
-    const networkTarget = nBitsToTarget(t.nBits);
-    if (!t.isGraceStale && hashMeetsTarget(headerHash, networkTarget)) {
-      handleBlockFound(header, coinbaseHex, workerName, t).catch((err) => {
-        console.error('[PPLNS] Block submission error:', err.message);
-      });
-    }
-
-    // Track in Redis asynchronously so batched TCP shares never stall on TNS/Redis
+    // Track in Redis in background so batched TCP shares never stall on TNS/Redis
     if (redis) {
       (async () => {
-        // FIX 1: Store the already-resolved tar1... address and difficulty in the share record.
-        // resolveTnsToAddress() must NOT be called per-share inside processPayouts() —
-        // doing so causes timeouts that trigger the safety check to delete .tar miner rewards.
         const rawWallet = parseMinerWorker(workerName).wallet;
         const wallet = worker.resolvedAddress || await resolveTnsToAddress(rawWallet);
         if (worker && wallet) worker.resolvedAddress = wallet.toLowerCase();
@@ -984,8 +890,15 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
         await redis.sAdd(`miner:uptime:${wallet}`, today);
         await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
       })().catch((err) => {
-        console.warn('[PPLNS] Background Redis tracking error:', err.message);
+        console.warn('[POOL] Background Redis tracking error:', err.message);
       });
+    }
+
+
+    // Check if meets network block difficulty (powLimit or t.nBits)
+    const networkTarget = nBitsToTarget(t.nBits);
+    if (!(recentJob && recentJob.isGraceStale) && hashMeetsTarget(headerHash, networkTarget)) {
+      await handleBlockFound(header, coinbaseHex, workerName);
     }
 
     console.log('Share accepted from %s -Â hash: %s...', sanitizeLog(workerName), headerHash.reverse().toString('hex').slice(0, 16));
@@ -995,13 +908,13 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
   }
 }
 
-async function handleBlockFound(headerBuffer, coinbaseHex, workerName, jobTemplate = poolState.blockTemplate) {
+async function handleBlockFound(headerBuffer, coinbaseHex, workerName) {
   const safeWorker = sanitizeLog(workerName);
   console.log('ðŸŽ‰ BLOCK FOUND by %s!', safeWorker);
   poolState.blocksFound++;
 
   try {
-    const t = jobTemplate || poolState.blockTemplate;
+    const t = poolState.blockTemplate;
     const height = t?.height || 0;
     
     // Construct full serialized block (Header + TxCount + Coinbase + Txs)
@@ -1066,13 +979,13 @@ async function handleBlockFound(headerBuffer, coinbaseHex, workerName, jobTempla
   }
 }
 
-async function handleSoloBlockFound(headerBuffer, coinbaseHex, workerName, jobTemplate = poolState.blockTemplate) {
+async function handleSoloBlockFound(headerBuffer, coinbaseHex, workerName) {
   const safeWorker = sanitizeLog(workerName);
   console.log('ðŸŽ‰ SOLO BLOCK FOUND by %s! Coinbase pays miner directly.', safeWorker);
   soloState.blocksFound++;
 
   try {
-    const t = jobTemplate || poolState.blockTemplate;
+    const t = poolState.blockTemplate;
     const height = t?.height || 0;
 
     // Construct full serialized block
@@ -1127,6 +1040,25 @@ async function handleSoloBlockFound(headerBuffer, coinbaseHex, workerName, jobTe
 }
 
 
+const POOL_COINBASE_TAG_HEX = Buffer.from('/tarcoin.org/', 'ascii').toString('hex');
+
+/**
+ * Build coinbase1 containing BIP34 block height + /tarcoin.org/ ASCII pool tag.
+ */
+function buildCoinbase1(height) {
+  let heightBuf = Buffer.alloc(4);
+  heightBuf.writeUInt32LE(height || 0, 0);
+  let end = 4;
+  while (end > 1 && heightBuf[end - 1] === 0) end--;
+  const trimmed = heightBuf.slice(0, end);
+  const pushOp = Buffer.alloc(1);
+  pushOp[0] = end;
+  const heightScript = Buffer.concat([pushOp, trimmed]).toString('hex');
+  const scriptSigLen = Buffer.alloc(1);
+  scriptSigLen[0] = (heightScript.length / 2) + (POOL_COINBASE_TAG_HEX.length / 2) + 8; // +8 for extranonce1 + extranonce2
+  return '01000000' + '01' + '0000000000000000000000000000000000000000000000000000000000000000' + 'ffffffff' + scriptSigLen.toString('hex') + heightScript + POOL_COINBASE_TAG_HEX;
+}
+
 // ====== Build custom coinbase for a solo miner ======
 // Pays miner 99% and pool fee wallet 1% directly in the coinbase tx
 async function buildSoloCoinbase(minerAddress, template) {
@@ -1146,19 +1078,8 @@ async function buildSoloCoinbase(minerAddress, template) {
   const feeAmount = Math.floor(blockReward * (soloState.fee / 100));
   const minerAmount = blockReward - feeAmount;
 
-  // Build height scriptSig (same as pool coinbase1)
-  const height = template.height || 0;
-  let heightBuf = Buffer.alloc(4);
-  heightBuf.writeUInt32LE(height, 0);
-  let end = 4;
-  while (end > 1 && heightBuf[end - 1] === 0) end--;
-  const trimmed = heightBuf.slice(0, end);
-  const pushOp = Buffer.alloc(1);
-  pushOp[0] = end;
-  const heightScript = Buffer.concat([pushOp, trimmed]).toString('hex');
-  const scriptSigLen = Buffer.alloc(1);
-  scriptSigLen[0] = (heightScript.length / 2) + 8;
-  const coinbase1 = '01000000' + '01' + '0000000000000000000000000000000000000000000000000000000000000000' + 'ffffffff' + scriptSigLen.toString('hex') + heightScript;
+  // Build height + pool tag scriptSig (same as pool coinbase1)
+  const coinbase1 = buildCoinbase1(template.height || 0);
 
   // Build coinbase2 outputs: miner (100% or 100-fee%) + pool fee (if > 0) + optional witness
   const minerAmountBuf = Buffer.alloc(8);
@@ -1217,19 +1138,8 @@ async function refreshBlockTemplate() {
     if (template) {
       const originalPrevHash = template.previousblockhash || '0000000000000000000000000000000000000000000000000000000000000000';
       
-      // Build valid coinbase1 (BIP34 block height + scriptSig length)
-      const height = template.height || 0;
-      let heightBuf = Buffer.alloc(4);
-      heightBuf.writeUInt32LE(height, 0);
-      let end = 4;
-      while (end > 1 && heightBuf[end - 1] === 0) end--;
-      const trimmed = heightBuf.slice(0, end);
-      const pushOp = Buffer.alloc(1);
-      pushOp[0] = end;
-      const heightScript = Buffer.concat([pushOp, trimmed]).toString('hex');
-      const scriptSigLen = Buffer.alloc(1);
-      scriptSigLen[0] = (heightScript.length / 2) + 8; // +8 for extranonce1 and extranonce2
-      const coinbase1 = '01000000' + '01' + '0000000000000000000000000000000000000000000000000000000000000000' + 'ffffffff' + scriptSigLen.toString('hex') + heightScript;
+      // Build valid coinbase1 (BIP34 block height + /tarcoin.org/ pool tag + scriptSig length)
+      const coinbase1 = buildCoinbase1(template.height || 0);
 
       // Build valid coinbase2 (Outputs + Locktime)
       const blockReward = template.coinbasevalue || 5000000000000;
@@ -1267,33 +1177,40 @@ async function refreshBlockTemplate() {
         }
       }
 
-      const prevBlockHash = poolState.blockTemplate?.prevHashBE;
-      const isNewBlock = Boolean(prevBlockHash && prevBlockHash !== originalPrevHash);
-      const now = Date.now();
-      const GRACE_MS = 15000;
-      const MAX_JOB_AGE_MS = 300000; // 5 minutes for same-block jobs
-
-      if (!poolState.recentJobs) poolState.recentJobs = new Map();
-      if (isNewBlock) {
-        // Block changed: give in-flight shares a 15s grace window on the previous block
-        for (const [oldId, oldJob] of poolState.recentJobs.entries()) {
-          if (!oldJob.isGraceStale) {
-            oldJob.isGraceStale = true;
-            oldJob.graceUntil = now + GRACE_MS;
+      const prevTemplate = poolState.blockTemplate;
+      const isNewBlock = !prevTemplate || prevTemplate.prevHashBE !== originalPrevHash;
+      const nowMs = Date.now();
+      if (prevTemplate && prevTemplate.jobId) {
+        if (isNewBlock) {
+          for (const entry of poolState.recentJobs.values()) {
+            if (!entry.graceUntil) {
+              entry.isGraceStale = true;
+              entry.graceUntil = nowMs + 15000;
+            }
           }
-          if (now > oldJob.graceUntil) poolState.recentJobs.delete(oldId);
+          poolState.recentJobs.set(prevTemplate.jobId, {
+            template: prevTemplate,
+            isGraceStale: true,
+            graceUntil: nowMs + 15000,
+            createdAt: nowMs,
+          });
+        } else {
+          poolState.recentJobs.set(prevTemplate.jobId, {
+            template: prevTemplate,
+            isGraceStale: false,
+            graceUntil: null,
+            createdAt: nowMs,
+          });
         }
-      } else {
-        for (const [oldId, oldJob] of poolState.recentJobs.entries()) {
-          if ((oldJob.graceUntil && now > oldJob.graceUntil) || (now - (oldJob.createdAt || 0) > MAX_JOB_AGE_MS)) {
+        for (const [oldId, entry] of poolState.recentJobs.entries()) {
+          if ((entry.graceUntil && nowMs > entry.graceUntil + 5000) || (nowMs - entry.createdAt > 300000)) {
             poolState.recentJobs.delete(oldId);
           }
         }
       }
 
-      const newJobId = crypto.randomBytes(4).toString('hex');
       poolState.blockTemplate = {
-        jobId: newJobId,
+        jobId: crypto.randomBytes(4).toString('hex'),
         prevHashBE: originalPrevHash,
         stratumPrevHash: formatPrevHashForStratum(originalPrevHash),
         coinbase1: coinbase1,
@@ -1302,15 +1219,11 @@ async function refreshBlockTemplate() {
         txData: (template.transactions || []).map((t) => t.data),
         version: template.version.toString(16).padStart(8, '0'),
         nBits: template.bits,
-        nTime: Math.floor(now / 1000).toString(16).padStart(8, '0'),
+        nTime: Math.floor(Date.now() / 1000).toString(16).padStart(8, '0'),
         height: template.height,
         target: template.target,
         rawTemplate: template, // store raw template for solo coinbase rebuilds
-        createdAt: now,
-        isGraceStale: false,
-        graceUntil: null,
       };
-      poolState.recentJobs.set(newJobId, poolState.blockTemplate);
 
       activeSockets.forEach((client) => {
         if (!client.destroyed) sendWork(client, isNewBlock);
@@ -1320,39 +1233,47 @@ async function refreshBlockTemplate() {
       for (const [workerName, minerState] of soloState.miners.entries()) {
         if (!minerState.socket || minerState.socket.destroyed) continue;
         try {
-          const rawMiner = parseMinerWorker(workerName).wallet;
-          const minerAddress = minerState.resolvedAddress || await resolveTnsToAddress(rawMiner);
-          if (minerAddress) minerState.resolvedAddress = minerAddress.toLowerCase();
-          const { coinbase1, coinbase2 } = await buildSoloCoinbase(minerAddress, template);
           if (!minerState.recentJobs) minerState.recentJobs = new Map();
-          if (isNewBlock) {
-            for (const [oldId, oldJob] of minerState.recentJobs.entries()) {
-              if (!oldJob.isGraceStale) {
-                oldJob.isGraceStale = true;
-                oldJob.graceUntil = now + GRACE_MS;
+          if (minerState.jobId && minerState.coinbase1 && minerState.coinbase2 && prevTemplate) {
+            if (isNewBlock) {
+              for (const entry of minerState.recentJobs.values()) {
+                if (!entry.graceUntil) {
+                  entry.isGraceStale = true;
+                  entry.graceUntil = nowMs + 15000;
+                }
               }
-              if (now > oldJob.graceUntil) minerState.recentJobs.delete(oldId);
+              minerState.recentJobs.set(minerState.jobId, {
+                jobId: minerState.jobId,
+                coinbase1: minerState.coinbase1,
+                coinbase2: minerState.coinbase2,
+                template: prevTemplate,
+                isGraceStale: true,
+                graceUntil: nowMs + 15000,
+                createdAt: nowMs,
+              });
+            } else {
+              minerState.recentJobs.set(minerState.jobId, {
+                jobId: minerState.jobId,
+                coinbase1: minerState.coinbase1,
+                coinbase2: minerState.coinbase2,
+                template: prevTemplate,
+                isGraceStale: false,
+                graceUntil: null,
+                createdAt: nowMs,
+              });
             }
-          } else {
-            for (const [oldId, oldJob] of minerState.recentJobs.entries()) {
-              if ((oldJob.graceUntil && now > oldJob.graceUntil) || (now - (oldJob.createdAt || 0) > MAX_JOB_AGE_MS)) {
+            for (const [oldId, entry] of minerState.recentJobs.entries()) {
+              if ((entry.graceUntil && nowMs > entry.graceUntil + 5000) || (nowMs - entry.createdAt > 300000)) {
                 minerState.recentJobs.delete(oldId);
               }
             }
           }
-
+          const rawMiner = parseMinerWorker(workerName).wallet;
+                  const minerAddress = await resolveTnsToAddress(rawMiner);
+          const { coinbase1, coinbase2 } = await buildSoloCoinbase(minerAddress, template);
           minerState.coinbase1 = coinbase1;
           minerState.coinbase2 = coinbase2;
           minerState.jobId = crypto.randomBytes(4).toString('hex');
-          minerState.recentJobs.set(minerState.jobId, {
-            jobId: minerState.jobId,
-            coinbase1,
-            coinbase2,
-            template: poolState.blockTemplate,
-            createdAt: now,
-            isGraceStale: false,
-            graceUntil: null,
-          });
           sendSoloWork(minerState.socket, minerState, isNewBlock);
         } catch (e) {
           console.warn('[SOLO] Could not refresh coinbase for %s: %s', sanitizeLog(workerName), e.message);
