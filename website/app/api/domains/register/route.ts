@@ -125,11 +125,7 @@ export async function POST(req: Request) {
     const { domain, years, txHash, tarAddress, ipfsCid } = body;
 
     // Strict domain format validation
-    if (!domain || typeof domain !== 'string') {
-      return NextResponse.json({ error: 'Domain name is required.' }, { status: 400 });
-    }
-
-    const trimmedDomain = domain.trim().toLowerCase();
+    const trimmedDomain = typeof domain === 'string' ? domain.trim().toLowerCase() : '';
     const cleanDomain = trimmedDomain.endsWith('.tar') ? trimmedDomain : `${trimmedDomain}.tar`;
 
     if (!/^[a-z0-9][a-z0-9_-]{0,62}\.tar$/.test(cleanDomain)) {
@@ -140,11 +136,7 @@ export async function POST(req: Request) {
     }
 
     // Strict Polygon transaction hash format validation (66-char 0x hex)
-    if (!txHash || typeof txHash !== 'string') {
-      return NextResponse.json({ error: 'Transaction hash is required.' }, { status: 400 });
-    }
-
-    const cleanTx = txHash.trim().toLowerCase();
+    const cleanTx = typeof txHash === 'string' ? txHash.trim().toLowerCase() : '';
     if (!/^0x[a-f0-9]{64}$/.test(cleanTx)) {
       return NextResponse.json(
         { error: 'Invalid Polygon transaction hash format. Must be a 66-character 0x hex string.' },
