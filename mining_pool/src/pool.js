@@ -705,7 +705,7 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
   const safeJobId = String(jobId).replace(/[\r\n]/g, '').substring(0, 32);
 
   if (isDuplicateShare(socket, message, extraNonce1)) {
-    console.log('[SOLO DUP] %s job=%s en2=%s nTime=%s nonce=%s vbits=%s', sanitizeLog(workerName), safeJobId, String(extraNonce2), String(nTime), String(nonce), String(message.params[5] || ''));
+    console.log('[SOLO DUP] %s job=%s en2=%s nTime=%s nonce=%s vbits=%s', sanitizeLog(workerName), sanitizeLog(safeJobId), sanitizeLog(extraNonce2), sanitizeLog(nTime), sanitizeLog(nonce), sanitizeLog(message.params[5] || ''));
     socket.write(JSON.stringify({ id: message.id, result: null, error: [22, 'Duplicate share', null] }) + "\n");
     return;
   }
@@ -815,7 +815,7 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
   const safeJobId = String(jobId).replace(/[\r\n]/g, '').substring(0, 32);
 
   if (isDuplicateShare(socket, message, extraNonce1)) {
-    console.log('[SOLO DUP] %s job=%s en2=%s nTime=%s nonce=%s vbits=%s', sanitizeLog(workerName), safeJobId, String(extraNonce2), String(nTime), String(nonce), String(message.params[5] || ''));
+    console.log('[SOLO DUP] %s job=%s en2=%s nTime=%s nonce=%s vbits=%s', sanitizeLog(workerName), sanitizeLog(safeJobId), sanitizeLog(extraNonce2), sanitizeLog(nTime), sanitizeLog(nonce), sanitizeLog(message.params[5] || ''));
     socket.write(JSON.stringify({ id: message.id, result: null, error: [22, 'Duplicate share', null] }) + "\n");
     return;
   }
