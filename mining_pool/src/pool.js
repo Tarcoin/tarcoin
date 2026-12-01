@@ -186,6 +186,18 @@ function nBitsToTarget(nBits) {
   return target;
 }
 
+const DIFF1_TARGET = BigInt('0x00000000ffff0000000000000000000000000000000000000000000000000000');
+
+// ====== Difficulty -> target (256-bit BE Buffer) ======
+function difficultyToTarget(diff) {
+  const safeDiff = Number(diff);
+  if (!Number.isFinite(safeDiff) || safeDiff <= 0) return Buffer.alloc(32, 0);
+  const scaledDiff = BigInt(Math.max(1, Math.round(safeDiff * 1000000)));
+  const targetInt = (DIFF1_TARGET * 1000000n) / scaledDiff;
+  const hex = targetInt.toString(16).padStart(64, '0').slice(-64);
+  return Buffer.from(hex, 'hex');
+}
+
 // Stratum format helper for prevHash
 function formatPrevHashForStratum(hex) {
   const buf = Buffer.from(hex, 'hex').reverse(); // To LE
@@ -317,6 +329,21 @@ let soloState = {
   fee: parseFloat(process.env.SOLO_FEE !== undefined ? process.env.SOLO_FEE : (process.env.POOL_FEE || '0')),
 };
 
+// Helper: handle optional Stratum methods (MiningRigRentals / NiceHash compatibility)
+function handleOptionalStratumMethod(socket, message, onSuggestDiff) {
+  if (!message.method) return;
+  if (message.method === 'mining.suggest_difficulty') {
+    const raw = Number(message.params && message.params[0]);
+    if (Number.isFinite(raw) && raw > 0) {
+      const clamped = Math.min(VARDIFF.maxDiff, Math.max(VARDIFF.minDiff, Math.round(raw)));
+      onSuggestDiff(clamped);
+    }
+  }
+  if (message.id !== undefined && message.id !== null) {
+    socket.write(JSON.stringify({ id: message.id, result: true, error: null }) + "\n");
+  }
+}
+
 // ====== Stratum TCP Server (port 3333) ======
 console.log('Stratum server listening on port 3333');
 
@@ -332,10 +359,20 @@ const stratumServer = net.createServer((socket) => {
   let diffOverridden = false; // true = user set d=XXXX, skip auto-vardiff
   let shareTimestamps = [];   // rolling window for vardiff calculation
   let vardiffTimer = null;
+  socket._stratumDiff = socketDiff;
+  socket._prevStratumDiff = socketDiff;
+  socket._prevDiffExpiresAt = 0;
+  socket._submittedShares = new Set();
+  socket._lastJobId = null;
 
   // Send a difficulty update to this specific socket
   function sendDifficulty(diff) {
+    if (diff !== socketDiff) {
+      socket._prevStratumDiff = socketDiff;
+      socket._prevDiffExpiresAt = Date.now() + 60000;
+    }
     socketDiff = diff;
+    socket._stratumDiff = diff;
     socket.write(JSON.stringify({ id: null, method: 'mining.set_difficulty', params: [diff] }) + "\n");
     if (workerName && poolState.miners.has(workerName)) {
       poolState.miners.get(workerName).difficulty = diff;
@@ -360,6 +397,7 @@ const stratumServer = net.createServer((socket) => {
         if (newDiff !== socketDiff) {
           console.log(`[Vardiff] ${sanitizeLog(workerName)}: ${socketDiff} -> ${newDiff} (${recentShares} shares in ${window}s)`);
           sendDifficulty(newDiff);
+          sendWork(socket);
         }
       }
       shareTimestamps = []; // Reset window
@@ -421,6 +459,7 @@ const stratumServer = net.createServer((socket) => {
               socketDiff = overrideDiff;
               console.log(`[DiffOverride] ${sanitizeLog(workerName)} requested d=${overrideDiff}`);
               sendDifficulty(overrideDiff);
+              sendWork(socket);
             }
 
             const minerEntry = {
@@ -452,6 +491,14 @@ const stratumServer = net.createServer((socket) => {
             shareTimestamps.push(Date.now() / 1000);
             if (shareTimestamps.length > 500) shareTimestamps.shift(); // cap array size
             await handleSubmit(socket, message, workerName, extraNonce1);
+            break;
+
+          case 'mining.extranonce.subscribe':
+          case 'mining.suggest_difficulty':
+          default:
+            handleOptionalStratumMethod(socket, message, (clamped) => {
+              if (!diffOverridden) sendDifficulty(clamped);
+            });
             break;
         }
       } catch (err) {
@@ -509,9 +556,19 @@ const soloStratumServer = net.createServer((socket) => {
   let diffOverridden = false;
   let shareTimestamps = [];
   let vardiffTimer = null;
+  socket._stratumDiff = socketDiff;
+  socket._prevStratumDiff = socketDiff;
+  socket._prevDiffExpiresAt = 0;
+  socket._submittedShares = new Set();
+  socket._lastJobId = null;
 
   function sendSoloDifficulty(diff) {
+    if (diff !== socketDiff) {
+      socket._prevStratumDiff = socketDiff;
+      socket._prevDiffExpiresAt = Date.now() + 60000;
+    }
     socketDiff = diff;
+    socket._stratumDiff = diff;
     socket.write(JSON.stringify({ id: null, method: 'mining.set_difficulty', params: [diff] }) + "\n");
     if (workerName && soloState.miners.has(workerName)) {
       soloState.miners.get(workerName).difficulty = diff;
@@ -625,6 +682,14 @@ const soloStratumServer = net.createServer((socket) => {
             if (shareTimestamps.length > 500) shareTimestamps.shift();
             await handleSoloSubmit(socket, message, workerName, extraNonce1);
             break;
+
+          case 'mining.extranonce.subscribe':
+          case 'mining.suggest_difficulty':
+          default:
+            handleOptionalStratumMethod(socket, message, (clamped) => {
+              if (!diffOverridden) sendSoloDifficulty(clamped);
+            });
+            break;
         }
       } catch (err) {
         console.error('[SOLO] Stratum message error:', sanitizeLog(err.message || String(err)));
@@ -646,11 +711,47 @@ const soloStratumServer = net.createServer((socket) => {
 
 soloStratumServer.listen(3334, () => console.log('Solo Stratum server ready on port 3334'));
 
+// ====== Shared per-socket duplicate (headerHash) & share difficulty verification ======
+function verifyShareHashAndDifficulty(socket, worker, jobId, headerHash) {
+  if (!socket._submittedShares) socket._submittedShares = new Set();
+  if (socket._lastJobId !== jobId) {
+    socket._submittedShares.clear();
+    socket._lastJobId = jobId;
+  }
+
+  const hashKey = headerHash.toString('hex');
+  if (socket._submittedShares.has(hashKey)) {
+    return { ok: false, error: [22, 'Duplicate share', null] };
+  }
+
+  const currentDiff = socket._stratumDiff || worker.difficulty || VARDIFF.startDiff;
+  let acceptedDiff = null;
+
+  if (hashMeetsTarget(headerHash, difficultyToTarget(currentDiff))) {
+    acceptedDiff = currentDiff;
+  } else if (
+    socket._prevDiffExpiresAt &&
+    Date.now() <= socket._prevDiffExpiresAt &&
+    socket._prevStratumDiff &&
+    socket._prevStratumDiff < currentDiff &&
+    hashMeetsTarget(headerHash, difficultyToTarget(socket._prevStratumDiff))
+  ) {
+    acceptedDiff = socket._prevStratumDiff;
+  }
+
+  if (acceptedDiff === null) {
+    return { ok: false, error: [23, 'Low difficulty share', null] };
+  }
+
+  socket._submittedShares.add(hashKey);
+  return { ok: true, acceptedDiff };
+}
+
 // ====== Solo share handler ======
 async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
   let worker = soloState.miners.get(workerName) || soloState.miners.get(message.params[0]);
   if (!worker) {
-    worker = { shares: 0, validShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, difficulty: VARDIFF.startDiff, coinbase1: null, coinbase2: null };
+    worker = { shares: 0, validShares: 0, invalidShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, difficulty: socket._stratumDiff || VARDIFF.startDiff, coinbase1: null, coinbase2: null };
     soloState.miners.set(message.params[0], worker);
   }
   workerName = message.params[0];
@@ -659,17 +760,9 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
   const safeJobId = String(jobId).replace(/[\r\n]/g, '').substring(0, 32);
 
   // â”€â”€ SHARE DEDUPLICATION (Fix: case-variant replay attack) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const shareKey = `${String(jobId).toLowerCase()}:${String(extraNonce2).toLowerCase()}:${String(nTime).toLowerCase()}:${String(nonce).toLowerCase()}`;
-  if (!worker.submittedShares) worker.submittedShares = new Set();
-  if (worker.lastJobId !== jobId) {
-    worker.submittedShares.clear(); // new block template â€” reset the seen-set
-    worker.lastJobId = jobId;
-  }
-  if (worker.submittedShares.has(shareKey)) {
-    socket.write(JSON.stringify({ id: message.id, result: null, error: [22, 'Duplicate share', null] }) + "\n");
-    return;
-  }
-  worker.submittedShares.add(shareKey);
+  // Duplicate + difficulty checks run in verifyShareHashAndDifficulty() after headerHash is computed
+
+
   // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   // Use the miner's own jobId, not the pool's shared one
@@ -706,13 +799,21 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
     const header = buildBlockHeader(finalVersion, t.prevHashBE, merkleRoot.toString('hex'), nTime, t.nBits, nonce);
     const headerHash = sha256d(header);
 
+    const check = verifyShareHashAndDifficulty(socket, worker, jobId, headerHash);
+    if (!check.ok) {
+      worker.shares++;
+      worker.invalidShares = (worker.invalidShares || 0) + 1;
+      socket.write(JSON.stringify({ id: message.id, result: null, error: check.error }) + "\n");
+      return;
+    }
+
     worker.validShares++;
     worker.shares++;
     worker.lastSeen = Date.now();
 
     // Track share for real hashrate calculation
     if (!worker.shareHistory) worker.shareHistory = [];
-    worker.shareHistory.push({ t: Date.now(), d: worker.difficulty });
+    worker.shareHistory.push({ t: Date.now(), d: check.acceptedDiff });
     const hCutoff = Date.now() - 300000;
     while (worker.shareHistory.length > 0 && worker.shareHistory[0].t < hCutoff) worker.shareHistory.shift();
 
@@ -720,24 +821,30 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
 
     const networkTarget = nBitsToTarget(t.nBits);
     if (hashMeetsTarget(headerHash, networkTarget)) {
-      await handleSoloBlockFound(header, coinbaseHex, workerName);
+      handleSoloBlockFound(header, coinbaseHex, workerName).catch((err) => {
+        console.error('[SOLO] Block submission error:', err.message);
+      });
     }
 
-    // Save hashrate snapshot for per-wallet history chart (solo) using REAL hashrate
+    // Save hashrate snapshot in background so batched TCP shares never stall on TNS/Redis
     if (redis) {
-      const rawWallet = parseMinerWorker(workerName).wallet;
-      const wallet = await resolveTnsToAddress(rawWallet);
-      if (worker && wallet) worker.resolvedAddress = wallet.toLowerCase();
-      const hashSnapshot = Math.round(minerHashrate(worker));
-      const histKey = `miner:hashrate_history:${wallet}`;
-      await redis.lPush(histKey, JSON.stringify({ time: Date.now(), hashrate: hashSnapshot }));
-      await redis.lTrim(histKey, 0, 8639); // keep last 8640 points (24 hours at 10s intervals)
-      await redis.expire(histKey, 86400);
+      (async () => {
+        const rawWallet = parseMinerWorker(workerName).wallet;
+        const wallet = worker.resolvedAddress || await resolveTnsToAddress(rawWallet);
+        if (worker && wallet) worker.resolvedAddress = wallet.toLowerCase();
+        const hashSnapshot = Math.round(minerHashrate(worker));
+        const histKey = `miner:hashrate_history:${wallet}`;
+        await redis.lPush(histKey, JSON.stringify({ time: Date.now(), hashrate: hashSnapshot }));
+        await redis.lTrim(histKey, 0, 8639); // keep last 8640 points (24 hours at 10s intervals)
+        await redis.expire(histKey, 86400);
 
-      // --- UP-TIME TRACKING FOR SUNDAY 1M TAR DROP ---
-      const today = new Date().toISOString().split('T')[0];
-      await redis.sAdd(`miner:uptime:${wallet}`, today);
-      await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
+        // --- UP-TIME TRACKING FOR SUNDAY 1M TAR DROP ---
+        const today = new Date().toISOString().split('T')[0];
+        await redis.sAdd(`miner:uptime:${wallet}`, today);
+        await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
+      })().catch((err) => {
+        console.warn('[SOLO] Background Redis tracking error:', err.message);
+      });
     }
 
     console.log('[SOLO] Share accepted from %s', sanitizeLog(workerName));
@@ -765,17 +872,9 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
 
   // â”€â”€ SHARE DEDUPLICATION (Fix: case-variant replay attack) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Normalize all fields to lowercase so nNonce=abcd and nNonce=ABCD are treated as identical
-  const shareKey = `${String(jobId).toLowerCase()}:${String(extraNonce2).toLowerCase()}:${String(nTime).toLowerCase()}:${String(nonce).toLowerCase()}`;
-  if (!worker.submittedShares) worker.submittedShares = new Set();
-  if (worker.lastJobId !== jobId) {
-    worker.submittedShares.clear(); // new block template â€” reset the seen-set
-    worker.lastJobId = jobId;
-  }
-  if (worker.submittedShares.has(shareKey)) {
-    socket.write(JSON.stringify({ id: message.id, result: null, error: [22, 'Duplicate share', null] }) + "\n");
-    return;
-  }
-  worker.submittedShares.add(shareKey);
+  // Duplicate + difficulty checks run in verifyShareHashAndDifficulty() after headerHash is computed
+
+
   // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   if (!poolState.blockTemplate || poolState.blockTemplate.jobId !== jobId) {
@@ -812,48 +911,60 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
     // Compute SHA256d of the header
     const headerHash = sha256d(header);
 
+    const check = verifyShareHashAndDifficulty(socket, worker, jobId, headerHash);
+    if (!check.ok) {
+      worker.shares++;
+      worker.invalidShares = (worker.invalidShares || 0) + 1;
+      socket.write(JSON.stringify({ id: message.id, result: null, error: check.error }) + "\n");
+      return;
+    }
+
     worker.validShares++;
     worker.shares++;
     worker.lastSeen = Date.now();
 
     // Track share for real hashrate calculation
     if (!worker.shareHistory) worker.shareHistory = [];
-    worker.shareHistory.push({ t: Date.now(), d: worker.difficulty });
+    worker.shareHistory.push({ t: Date.now(), d: check.acceptedDiff });
     const hCutoff = Date.now() - 300000; // keep last 5 minutes
     while (worker.shareHistory.length > 0 && worker.shareHistory[0].t < hCutoff) worker.shareHistory.shift();
 
     socket.write(JSON.stringify({ id: message.id, result: true, error: null }) + "\n");
 
-    // Track in Redis
-    if (redis) {
-      // FIX 1: Store the already-resolved tar1... address and difficulty in the share record.
-      // resolveTnsToAddress() must NOT be called per-share inside processPayouts() —
-      // doing so causes timeouts that trigger the safety check to delete .tar miner rewards.
-      const rawWallet = parseMinerWorker(workerName).wallet;
-      const wallet = await resolveTnsToAddress(rawWallet);
-      if (worker && wallet) worker.resolvedAddress = wallet.toLowerCase();
-      const effectiveWallet = worker.resolvedAddress || rawWallet;
-
-      await redis.lPush('pool:shares', JSON.stringify({ worker: workerName, time: Date.now() }));
-      // PPLNS: rolling window of 1,000,000 shares (approx. 24+ hours)
-      await redis.lTrim('pool:shares', 0, 999999);
-      const hashSnapshot = Math.round(minerHashrate(worker));
-      const histKey = `miner:hashrate_history:${wallet}`;
-      await redis.lPush(histKey, JSON.stringify({ time: Date.now(), hashrate: hashSnapshot }));
-      await redis.lTrim(histKey, 0, 8639); // keep last 8640 points (24 hours at 10s intervals)
-      await redis.expire(histKey, 86400); // auto-expire after 24h
-
-      // --- UP-TIME TRACKING FOR SUNDAY 1M TAR DROP ---
-      const today = new Date().toISOString().split('T')[0];
-      await redis.sAdd(`miner:uptime:${wallet}`, today);
-      await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
-    }
-
-
     // Check if meets network block difficulty (powLimit or t.nBits)
     const networkTarget = nBitsToTarget(t.nBits);
     if (hashMeetsTarget(headerHash, networkTarget)) {
-      await handleBlockFound(header, coinbaseHex, workerName);
+      handleBlockFound(header, coinbaseHex, workerName).catch((err) => {
+        console.error('[PPLNS] Block submission error:', err.message);
+      });
+    }
+
+    // Track in Redis asynchronously so batched TCP shares never stall on TNS/Redis
+    if (redis) {
+      (async () => {
+        // FIX 1: Store the already-resolved tar1... address and difficulty in the share record.
+        // resolveTnsToAddress() must NOT be called per-share inside processPayouts() —
+        // doing so causes timeouts that trigger the safety check to delete .tar miner rewards.
+        const rawWallet = parseMinerWorker(workerName).wallet;
+        const wallet = worker.resolvedAddress || await resolveTnsToAddress(rawWallet);
+        if (worker && wallet) worker.resolvedAddress = wallet.toLowerCase();
+
+        await redis.lPush('pool:shares', JSON.stringify({ worker: workerName, time: Date.now() }));
+        // PPLNS: rolling window of 1,000,000 shares (approx. 24+ hours)
+        await redis.lTrim('pool:shares', 0, 999999);
+        const hashSnapshot = Math.round(minerHashrate(worker));
+        const histKey = `miner:hashrate_history:${wallet}`;
+        await redis.lPush(histKey, JSON.stringify({ time: Date.now(), hashrate: hashSnapshot }));
+        await redis.lTrim(histKey, 0, 8639); // keep last 8640 points (24 hours at 10s intervals)
+        await redis.expire(histKey, 86400); // auto-expire after 24h
+
+        // --- UP-TIME TRACKING FOR SUNDAY 1M TAR DROP ---
+        const today = new Date().toISOString().split('T')[0];
+        await redis.sAdd(`miner:uptime:${wallet}`, today);
+        await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
+      })().catch((err) => {
+        console.warn('[PPLNS] Background Redis tracking error:', err.message);
+      });
     }
 
     console.log('Share accepted from %s -Â hash: %s...', sanitizeLog(workerName), headerHash.reverse().toString('hex').slice(0, 16));

@@ -161,6 +161,7 @@ async function initialize() {
         app.get('/api/mempool/stats', mempoolController.getStats.bind(mempoolController));
         // Supply / network routes
         app.get('/api/supply', supplyController.getSupply.bind(supplyController));
+        app.get('/api/supply/total', supplyController.getTotal.bind(supplyController));
         app.get('/api/supply/circulating', supplyController.getCirculating.bind(supplyController));
         app.get('/api/network/stats', supplyController.getNetworkStats.bind(supplyController));
         app.get('/api/richlist', supplyController.getRichList.bind(supplyController));

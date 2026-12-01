@@ -704,7 +704,13 @@ async function fetchPool(m){
     if(queryTarget) jobs.push(getJSON(POOL_BASE + "/api/" + m + "/miner/" + encodeURIComponent(queryTarget)).catch(()=>null));
     const res = await Promise.all(jobs);
     const d = res[0];
-    if(res[1]) d.apiMiner = res[1];
+    if(res[1]) {
+      d.apiMiner = res[1];
+      d.apiMinerAddr = queryTarget;
+    } else if (queryTarget && data[m] && data[m].apiMiner && data[m].apiMinerAddr === queryTarget) {
+      d.apiMiner = data[m].apiMiner;
+      d.apiMinerAddr = queryTarget;
+    }
     data[m] = d; failed[m] = false; record(m, d);
   } catch(e){ failed[m] = true; }
 }
@@ -1107,8 +1113,36 @@ function balanceCard(){
 function walletCard(m, d){
   const targetWallet = (validity && validity.resolved) ? validity.resolved : wallet;
   const dom = (validity && validity.domain) ? validity.domain : null;
-  const w = (d.workers||{})[wallet] || (dom && (d.workers||{})[dom]) || (targetWallet ? (d.workers||{})[targetWallet] : null),
-        blocks = blocksByMiner(d)[wallet] || (dom && blocksByMiner(d)[dom]) || (targetWallet ? blocksByMiner(d)[targetWallet] : null);
+  const workersObj = d.workers || {};
+  let w = workersObj[wallet] || (dom && workersObj[dom]) || (targetWallet ? workersObj[targetWallet] : null);
+  if (!w) {
+    // Fallback: match worker keys like "tar1q....worker" if workersObj is keyed with suffixes
+    const matchKeys = Object.keys(workersObj).filter(k => {
+      const base = splitMinerWorker(k).addr;
+      return base === wallet || (dom && base === dom) || (targetWallet && base === targetWallet);
+    });
+    if (matchKeys.length > 0) {
+      w = matchKeys.reduce((acc, k) => {
+        const item = workersObj[k];
+        return {
+          shares: (acc.shares || 0) + (item.shares || 0),
+          difficulty: Math.max(acc.difficulty || 0, item.difficulty || 0),
+          lastSeen: Math.max(acc.lastSeen || 0, item.lastSeen || 0),
+        };
+      }, {});
+    }
+  }
+  const blocks = blocksByMiner(d)[wallet] || (dom && blocksByMiner(d)[dom]) || (targetWallet ? blocksByMiner(d)[targetWallet] : null);
+  const apiMiner = data[m] && data[m].apiMiner;
+  const apiH = apiMiner && apiMiner.hashrate != null ? apiMiner.hashrate : null;
+  const hasLiveWorker = apiMiner && apiMiner.workers && apiMiner.workers.length > 0;
+  if (!w && (hasLiveWorker || (apiMiner && ((apiMiner.shares || apiMiner.totalShares || 0) > 0 || (apiMiner.hashrateHistory && apiMiner.hashrateHistory.length > 0))))) {
+    w = {
+      shares: apiMiner.shares ?? apiMiner.totalShares ?? 0,
+      difficulty: apiMiner.workers?.[0]?.difficulty || apiMiner.difficulty || 0,
+      lastSeen: hasLiveWorker ? Date.now() : (apiMiner.lastSeen || 0),
+    };
+  }
   if(!w && !blocks) return "";
   const label = ENDPOINTS[m].label;
   if(!w)
@@ -1116,10 +1150,10 @@ function walletCard(m, d){
       '<div class="val" style="font-size:17px;font-weight:640">Idle — no active shares</div>' +
       '<div class="sub">Found <b>' + blocks.count + "</b> of the recent blocks here.</div></div>";
 
-  const apiMiner = data[m] && data[m].apiMiner;
-  const apiH = apiMiner && apiMiner.hashrate != null ? apiMiner.hashrate : null;
-  const hasLiveWorker = apiMiner && apiMiner.workers && apiMiner.workers.length > 0;
-  const idle = isIdle(w) || (apiMiner && !hasLiveWorker);
+  if (apiMiner && !w.shares) {
+    w = { ...w, shares: apiMiner.shares ?? apiMiner.totalShares ?? 0 };
+  }
+  const idle = (hasLiveWorker && apiH > 0) ? false : (isIdle(w) || (apiMiner && !hasLiveWorker));
 
   // If this card is for the other pool and the miner is not active on it, don't show phantom card
   if (m !== mode && (idle || !hasLiveWorker || apiH === 0)) {
@@ -1282,7 +1316,8 @@ function renderWallet(){
       '<div class="sub">Loading live shares and hashrate for <span class="mono">' + esc(shortAddr(wallet)) + '</span>…</div></div>';
     return;
   }
-  const cards = balanceCard() + ["solo","pool"].map(m => data[m] ? walletCard(m, data[m]) : "").join("");
+  const order = [mode, mode === "solo" ? "pool" : "solo"];
+  const cards = balanceCard() + order.map(m => data[m] ? walletCard(m, data[m]) : "").join("");
   el.innerHTML = cards ||
     '<div class="card"><div class="val" style="font-size:17px;font-weight:640">Not seen on either pool</div>' +
     '<div class="sub">No shares or blocks for <span class="mono">' + esc(shortAddr(wallet)) +

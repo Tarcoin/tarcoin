@@ -10,6 +10,9 @@ export declare class RpcClient {
     private lastNodeDownLog;
     constructor(config: RpcConfig);
     call<T>(method: string, params?: any[]): Promise<T>;
+    callWallet<T>(walletName: string, method: string, params?: any[]): Promise<T>;
+    getWalletBalance(walletName: string): Promise<number>;
+    getAddressBalance(address: string, fallback: number): Promise<number>;
     getBlockCount(): Promise<number>;
     getBlockHash(height: number): Promise<string>;
     getBlock(hash: string, verbosity?: number): Promise<any>;

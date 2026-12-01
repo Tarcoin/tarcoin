@@ -1,35 +1,55 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SupplyController = void 0;
+const COLD_STORAGE_BALANCE = 9742439000;
+const FALLBACK_TOTAL_MINTED = 10717500000;
+const MAX_SUPPLY = 50000000000;
 class SupplyController {
     constructor(rpc, cache) {
         this.rpc = rpc;
         this.cache = cache;
+    }
+    async computeLiveSupply() {
+        const info = await this.rpc.getBlockchainInfo();
+        let totalMinted = typeof info?.blocks === 'number' && info.blocks > 0
+            ? 10000000000 + Math.max(0, info.blocks - 1) * 50000
+            : FALLBACK_TOTAL_MINTED;
+        try {
+            const txoutset = await this.rpc.getTxOutSetInfo();
+            if (txoutset && txoutset.total_amount != null) {
+                totalMinted = Math.floor(txoutset.total_amount);
+            }
+        }
+        catch {
+            // gettxoutsetinfo can be slow or fail; height-based calculation stays accurate
+        }
+        const [bridgeRaw, faucetRaw] = await Promise.all([
+            this.rpc.getWalletBalance('tarcoin_liquidity_bridge'),
+            this.rpc.getWalletBalance('faucet'),
+        ]);
+        const coldStorageLocked = COLD_STORAGE_BALANCE;
+        const bridgeLocked = Math.floor(bridgeRaw);
+        const faucetLocked = Math.floor(faucetRaw);
+        const circulating = Math.max(0, totalMinted - coldStorageLocked - bridgeLocked - faucetLocked);
+        return {
+            totalSupply: MAX_SUPPLY,
+            totalMinted,
+            circulating,
+            coldStorageLocked,
+            bridgeLocked,
+            faucetLocked,
+            ecosystemTreasuryAllocation: 10000000000,
+            publicMiningSupply: 40000000000,
+            blockHeight: info.blocks,
+            lastUpdated: Date.now(),
+        };
     }
     async getSupply(req, res) {
         try {
             const cached = await this.cache.get(this.cache.supplyKey());
             if (cached)
                 return res.json(cached);
-            const info = await this.rpc.getBlockchainInfo();
-            let circulating = null;
-            try {
-                const txoutset = await this.rpc.getTxOutSetInfo();
-                if (txoutset && txoutset.total_amount != null) {
-                    circulating = Math.floor(txoutset.total_amount);
-                }
-            }
-            catch {
-                // gettxoutsetinfo can be slow or fail — circulating will be null
-            }
-            const supply = {
-                totalSupply: 50000000000,
-                ecosystemTreasuryAllocation: 10000000000,
-                publicMiningSupply: 40000000000,
-                circulating,
-                blockHeight: info.blocks,
-                lastUpdated: Date.now(),
-            };
+            const supply = await this.computeLiveSupply();
             await this.cache.set(this.cache.supplyKey(), supply, 60);
             res.json(supply);
         }
@@ -37,14 +57,43 @@ class SupplyController {
             res.status(500).json({ error: 'Failed to fetch supply' });
         }
     }
+    async getTotal(req, res) {
+        try {
+            const cached = await this.cache.get(this.cache.supplyKey());
+            const supply = cached || (await this.computeLiveSupply());
+            if (!cached)
+                await this.cache.set(this.cache.supplyKey(), supply, 60);
+            const totalAmount = supply.totalMinted;
+            if (req.query.format === 'plain' || req.query.format === 'text' || req.headers['accept']?.includes('text/plain')) {
+                return res.setHeader('Content-Type', 'text/plain').send(totalAmount.toString());
+            }
+            res.json({
+                total: totalAmount,
+                totalSupply: totalAmount,
+                maxSupply: MAX_SUPPLY,
+                units: 'TAR',
+            });
+        }
+        catch (error) {
+            res.status(500).json({ error: 'Failed to fetch total supply' });
+        }
+    }
     async getCirculating(req, res) {
         try {
-            const txoutset = await this.rpc.getTxOutSetInfo();
-            const circulating = txoutset && txoutset.total_amount != null
-                ? Math.floor(txoutset.total_amount)
-                : null;
+            const cached = await this.cache.get(this.cache.supplyKey());
+            const supply = cached || (await this.computeLiveSupply());
+            if (!cached)
+                await this.cache.set(this.cache.supplyKey(), supply, 60);
+            if (req.query.format === 'plain' || req.query.format === 'text' || req.headers['accept']?.includes('text/plain')) {
+                return res.setHeader('Content-Type', 'text/plain').send(supply.circulating.toString());
+            }
             res.json({
-                circulating,
+                circulating: supply.circulating,
+                circulatingSupply: supply.circulating,
+                totalMinted: supply.totalMinted,
+                coldStorageLocked: supply.coldStorageLocked,
+                bridgeLocked: supply.bridgeLocked,
+                faucetLocked: supply.faucetLocked,
                 units: 'TAR',
             });
         }

@@ -66,6 +66,39 @@ class RpcClient {
             throw new Error(`RPC error: ${error.message}`);
         }
     }
+    async callWallet(walletName, method, params = []) {
+        const response = await this.client.post(`/wallet/${encodeURIComponent(walletName)}`, {
+            jsonrpc: '2.0',
+            id: Date.now(),
+            method,
+            params,
+        }, { timeout: 10000 });
+        if (response.data.error) {
+            throw new Error(response.data.error.message);
+        }
+        return response.data.result;
+    }
+    async getWalletBalance(walletName) {
+        try {
+            const bal = await this.callWallet(walletName, 'getbalance', ['*', 1]);
+            return typeof bal === 'number' && Number.isFinite(bal) ? Math.max(0, bal) : 0;
+        }
+        catch {
+            return 0;
+        }
+    }
+    async getAddressBalance(address, fallback) {
+        try {
+            const scan = await this.call('scantxoutset', ['start', [`addr(${address})`]]);
+            if (scan && scan.success && typeof scan.total_amount === 'number') {
+                return Math.max(0, scan.total_amount);
+            }
+        }
+        catch {
+            // Fallback if scantxoutset fails or times out
+        }
+        return fallback;
+    }
     // Blockchain methods
     async getBlockCount() {
         return this.call('getblockcount');
