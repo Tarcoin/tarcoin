@@ -5,8 +5,10 @@ export declare class SupplyController {
     private rpc;
     private cache;
     constructor(rpc: RpcClient, cache: CacheManager);
+    private computeLiveSupply;
     getSupply(req: Request, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
-    getCirculating(req: Request, res: Response): Promise<void>;
+    getTotal(req: Request, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
+    getCirculating(req: Request, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
     getNetworkStats(req: Request, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
     getRichList(req: Request, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
 }
