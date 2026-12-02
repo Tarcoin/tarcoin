@@ -444,10 +444,12 @@ const stratumServer = net.createServer((socket) => {
             const minerEntry = {
               hashrate: 0, shares: 0, validShares: 0, invalidShares: 0,
               lastSeen: Date.now(), workerId, extraNonce1,
+              socket,
               difficulty: socketDiff,
               resolvedAddress: '',
               shareHistory: [], // sliding window for real hashrate calculation
             };
+            socket._poolMinerEntry = minerEntry;
             poolState.miners.set(workerName, minerEntry);
             socket.write(JSON.stringify({ id: message.id, result: true, error: null }) + "\n");
             poolState.activeWorkers = poolState.miners.size;
@@ -490,7 +492,7 @@ const stratumServer = net.createServer((socket) => {
     activeSockets.delete(socket);
     if (vardiffTimer) clearInterval(vardiffTimer);
     console.log('Miner disconnected: %s', sanitizeLog(workerName || workerId));
-    if (workerName) {
+    if (workerName && poolState.miners.get(workerName)?.socket === socket) {
       poolState.miners.delete(workerName);
       poolState.activeWorkers = poolState.miners.size;
     }
@@ -616,6 +618,7 @@ const soloStratumServer = net.createServer((socket) => {
             }
             // Store socket reference so refreshBlockTemplate can push new work
             const soloMinerEntry = {
+              workerName,
               shares: 0, validShares: 0, lastSeen: Date.now(),
               workerId, extraNonce1, difficulty: socketDiff,
               socket, // store socket for template refresh pushes
@@ -623,6 +626,7 @@ const soloStratumServer = net.createServer((socket) => {
               resolvedAddress: '',
               jobId: crypto.randomBytes(4).toString('hex'),
             };
+            socket._soloMinerEntry = soloMinerEntry;
             soloState.miners.set(workerName, soloMinerEntry);
             socket.write(JSON.stringify({ id: message.id, result: true, error: null }) + "\n");
             console.log('[SOLO] Miner authorized: %s', sanitizeLog(workerName));
@@ -670,7 +674,9 @@ const soloStratumServer = net.createServer((socket) => {
     activeSoloSockets.delete(socket);
     if (vardiffTimer) clearInterval(vardiffTimer);
     console.log('[SOLO] Miner disconnected: %s', sanitizeLog(workerName || workerId));
-    if (workerName) soloState.miners.delete(workerName);
+    if (workerName && soloState.miners.get(workerName)?.socket === socket) {
+      soloState.miners.delete(workerName);
+    }
   });
 
   socket.on('error', (err) => {
@@ -694,9 +700,10 @@ function isDuplicateShare(socket, message, extraNonce1) {
 
 // ====== Solo share handler ======
 async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
-  let worker = soloState.miners.get(workerName) || soloState.miners.get(message.params[0]);
+  let worker = socket._soloMinerEntry || soloState.miners.get(workerName) || soloState.miners.get(message.params[0]);
   if (!worker) {
-    worker = { shares: 0, validShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, difficulty: VARDIFF.startDiff, coinbase1: null, coinbase2: null };
+    worker = { workerName: message.params[0], shares: 0, validShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, difficulty: VARDIFF.startDiff, coinbase1: null, coinbase2: null };
+    socket._soloMinerEntry = worker;
     soloState.miners.set(message.params[0], worker);
   }
   workerName = message.params[0];
@@ -721,12 +728,14 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
   } : null);
 
   if (!soloJob || (soloJob.graceUntil && Date.now() > soloJob.graceUntil)) {
+    console.log('[SOLO REJECT] Job not found: %s sent=%s current=%s', sanitizeLog(workerName), sanitizeLog(safeJobId), sanitizeLog(worker.jobId || ''));
     socket.write(JSON.stringify({ id: message.id, result: null, error: [21, 'Job not found', null] }) + "\n");
     return;
   }
 
   // Use the miner's CUSTOM coinbase (with their wallet address baked in)
   if (!soloJob.coinbase1 || !soloJob.coinbase2 || !soloJob.template) {
+    console.log('[SOLO REJECT] Coinbase not ready: %s job=%s', sanitizeLog(workerName), sanitizeLog(safeJobId));
     socket.write(JSON.stringify({ id: message.id, result: null, error: [20, 'Coinbase not ready, please wait', null] }) + "\n");
     return;
   }
@@ -801,10 +810,11 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
 
 // ====== Real SHA256d share/block verification ======
 async function handleSubmit(socket, message, workerName, extraNonce1) {
-  let worker = poolState.miners.get(workerName) || poolState.miners.get(message.params[0]);
+  let worker = socket._poolMinerEntry || poolState.miners.get(workerName) || poolState.miners.get(message.params[0]);
   if (!worker) {
     // If worker was deleted due to another socket disconnecting with the same name, recreate it
-    worker = { hashrate: 0, shares: 0, validShares: 0, invalidShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1 };
+    worker = { hashrate: 0, shares: 0, validShares: 0, invalidShares: 0, lastSeen: Date.now(), workerId: extraNonce1, extraNonce1, socket };
+    socket._poolMinerEntry = worker;
     poolState.miners.set(message.params[0], worker);
   }
   workerName = message.params[0]; // Always trust the submit message for worker name
@@ -1229,9 +1239,11 @@ async function refreshBlockTemplate() {
         if (!client.destroyed) sendWork(client, isNewBlock);
       });
 
-      // Rebuild solo coinbases and notify each solo miner with their custom job
-      for (const [workerName, minerState] of soloState.miners.entries()) {
-        if (!minerState.socket || minerState.socket.destroyed) continue;
+      // Rebuild solo coinbases and notify every connected solo socket (supports multiple rigs per worker name)
+      for (const client of activeSoloSockets) {
+        const minerState = client._soloMinerEntry;
+        if (!minerState || client.destroyed) continue;
+        const workerName = minerState.workerName || '';
         try {
           if (!minerState.recentJobs) minerState.recentJobs = new Map();
           if (minerState.jobId && minerState.coinbase1 && minerState.coinbase2 && prevTemplate) {
@@ -1274,7 +1286,7 @@ async function refreshBlockTemplate() {
           minerState.coinbase1 = coinbase1;
           minerState.coinbase2 = coinbase2;
           minerState.jobId = crypto.randomBytes(4).toString('hex');
-          sendSoloWork(minerState.socket, minerState, isNewBlock);
+          sendSoloWork(client, minerState, isNewBlock);
         } catch (e) {
           console.warn('[SOLO] Could not refresh coinbase for %s: %s', sanitizeLog(workerName), e.message);
         }
