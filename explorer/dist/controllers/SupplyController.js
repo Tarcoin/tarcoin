@@ -116,13 +116,14 @@ class SupplyController {
             ]);
             let circulating = null;
             try {
-                const txoutset = await this.rpc.getTxOutSetInfo();
-                if (txoutset && txoutset.total_amount != null) {
-                    circulating = Math.floor(txoutset.total_amount);
-                }
+                const cachedSupply = await this.cache.get(this.cache.supplyKey());
+                const supply = cachedSupply || (await this.computeLiveSupply());
+                if (!cachedSupply)
+                    await this.cache.set(this.cache.supplyKey(), supply, 60);
+                circulating = supply.circulating;
             }
             catch {
-                // gettxoutsetinfo is expensive and may timeout — supply will be null
+                // supply calculation failed — leave null
             }
             const stats = {
                 blockHeight: info.blocks,
