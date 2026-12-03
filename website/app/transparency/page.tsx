@@ -7,19 +7,49 @@ export default function TransparencyPage() {
   const [payouts, setPayouts] = useState<any[]>([]);
   const [balance, setBalance] = useState<number | null>(null);
   const [coldStorageBalance, setColdStorageBalance] = useState<number>(9742439000);
+  const [supplyData, setSupplyData] = useState<{
+    circulating: number;
+    totalMinted: number;
+    coldStorageLocked: number;
+    reservesLocked: number;
+    totalSupply: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(50);
 
   useEffect(() => {
     const fetchLedger = async () => {
       try {
-        const [res, richRes] = await Promise.all([
+        const [res, richRes, supplyRes] = await Promise.all([
           fetch('https://tarcoin.org/api/faucet-ledger').catch(() => fetch('/api/faucet-ledger')),
           fetch('/richlist.json').catch(() => null),
+          fetch('https://explorer.tarcoin.org/api/supply').catch(() => fetch('/api/supply').catch(() => null)),
         ]);
         const data = await res.json();
         if (data.payouts) setPayouts(data.payouts);
         if (data.balance !== undefined && data.balance !== null) setBalance(data.balance);
+
+        if (supplyRes && supplyRes.ok) {
+          const s = await supplyRes.json();
+          const circulating = Number(s?.circulating ?? s?.circulatingSupply);
+          const totalMinted = Number(s?.totalMinted ?? s?.totalSupply);
+          const coldStorageLocked = Number(s?.coldStorageLocked ?? s?.coldStorageReserve);
+          const bridgeLocked = Number(s?.bridgeLocked ?? 0);
+          const faucetLocked = Number(s?.faucetLocked ?? 0);
+          const totalSupply = Number(s?.totalSupply ?? 50000000000);
+          if (Number.isFinite(circulating) && Number.isFinite(totalMinted) && totalMinted > 0) {
+            setSupplyData({
+              circulating,
+              totalMinted,
+              coldStorageLocked: Number.isFinite(coldStorageLocked) ? coldStorageLocked : 9742439000,
+              reservesLocked: (Number.isFinite(bridgeLocked) ? bridgeLocked : 0) + (Number.isFinite(faucetLocked) ? faucetLocked : 0),
+              totalSupply: Number.isFinite(totalSupply) && totalSupply > 0 ? totalSupply : 50000000000,
+            });
+            if (Number.isFinite(coldStorageLocked) && coldStorageLocked > 0) {
+              setColdStorageBalance(Math.round(coldStorageLocked));
+            }
+          }
+        }
 
         if (richRes && richRes.ok) {
           const richData = await richRes.json();
@@ -63,10 +93,27 @@ export default function TransparencyPage() {
                 Official Tokenomics &amp; Circulating Verification
               </div>
               <h2 className="text-2xl font-bold text-white">
-                Real Circulating Supply: <span className="text-yellow-400 font-mono">~975,061,000 TAR</span>
+                Real Circulating Supply:{' '}
+                <span className="text-yellow-400 font-mono">
+                  {supplyData ? `${Math.round(supplyData.circulating).toLocaleString()} TAR` : 'Loading...'}
+                </span>
               </h2>
               <p className="text-gray-300 text-sm max-w-2xl leading-relaxed">
-                Out of 10.717 Billion total minted TAR, <strong className="text-yellow-400">9.742 Billion TAR</strong> is securely held in long-term non-circulating Cold Storage. Only <strong className="text-emerald-400">~9.1%</strong> is circulating in public hands and exchange liquidity.
+                {supplyData ? (
+                  <>
+                    Live on-chain UTXO supply: {(supplyData.totalMinted / 1e9).toFixed(3)}B total minted, minus{' '}
+                    <strong className="text-yellow-400">{(supplyData.coldStorageLocked / 1e9).toFixed(3)}B Cold Storage</strong>{' '}
+                    and{' '}
+                    <strong className="text-purple-300">{(supplyData.reservesLocked / 1e6).toFixed(2)}M Bridge &amp; Faucet</strong>{' '}
+                    reserves (
+                    <strong className="text-emerald-400">
+                      {((supplyData.circulating / supplyData.totalSupply) * 100).toFixed(2)}%
+                    </strong>{' '}
+                    of {(supplyData.totalSupply / 1e9).toFixed(0)}B max supply).
+                  </>
+                ) : (
+                  'Fetching live circulating supply and cold storage verification from explorer.tarcoin.org...'
+                )}
               </p>
             </div>
             <div className="flex flex-wrap sm:flex-nowrap gap-3">
