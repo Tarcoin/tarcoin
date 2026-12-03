@@ -777,7 +777,7 @@ export default function HomePage() {
               { label: 'HASHRATE', value: formatHashrate(hashrate) },
               { label: 'DIFFICULTY', value: difficulty ? difficulty.toFixed(2) : '—' },
               { label: 'MEMPOOL', value: `${mempoolCount} txs` },
-              { label: 'MINED SUPPLY', value: formatSupply(circulatingSupply) },
+              { label: 'CIRCULATING SUPPLY', value: formatSupply(circulatingSupply) },
               { label: 'BLOCK REWARD', value: '50,000 TAR' },
               { label: 'ALGORITHM', value: 'SHA-256d' },
               { label: 'NEXT BLOCK', value: nextBlockEst },
@@ -786,7 +786,7 @@ export default function HomePage() {
               { label: 'HASHRATE', value: formatHashrate(hashrate) },
               { label: 'DIFFICULTY', value: difficulty ? difficulty.toFixed(2) : '—' },
               { label: 'MEMPOOL', value: `${mempoolCount} txs` },
-              { label: 'MINED SUPPLY', value: formatSupply(circulatingSupply) },
+              { label: 'CIRCULATING SUPPLY', value: formatSupply(circulatingSupply) },
               { label: 'BLOCK REWARD', value: '50,000 TAR' },
               { label: 'ALGORITHM', value: 'SHA-256d' },
               { label: 'NEXT BLOCK', value: nextBlockEst },
@@ -967,7 +967,7 @@ export default function HomePage() {
                   { label: 'Block Reward', value: '50,000 TAR' },
                   { label: 'Block Time', value: '~10 min' },
                   { label: 'Max Supply', value: '50B TAR' },
-                  { label: 'Mined Supply', value: formatSupply(circulatingSupply) },
+                  { label: 'Circulating Supply', value: formatSupply(circulatingSupply) },
                 ].map(({ label, value }) => (
                   <div key={label} style={{
                     background: 'rgba(255,255,255,0.03)',
