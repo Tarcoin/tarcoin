@@ -33,7 +33,7 @@ TIP-0002 specifies the **Tarcoin Lightning Network (TLN)**, an off-chain Layer-2
 | **L1 Magic Bytes** | `0xfb 0xb2 0xc3 0xd4` | `0xfd 0xb4 0xc5 0xd6` | `0xfa 0xbf 0xb5 0xda` |
 | **L1 Bech32 HRP** | `tar` | `ttar` | `rtar` |
 | **L2 Lightning Invoice HRP** | `lntar` | `lntart` | `lntarr` |
-| **Coin Type (BIP-44)** | `10101'` | `1'` | `1'` |
+| **Coin Type (SLIP-0044)** | `5050'` | `1'` | `1'` |
 | **L1 Block Target** | 600 seconds | 600 seconds | 600 seconds |
 
 ---
@@ -84,10 +84,10 @@ Tarcoin Lightning Invoices follow the Bech32 encoding standard with the human-re
    - Author TIP-0002.
    - Configure accurate Mainnet ports (`19333` P2P / `19332` RPC) and protocol constants.
 
-2. **Phase 2: L2 Node Engine Scaffold**
+2. **Phase 2: L2 Node Engine Scaffold (Completed)**
    - Provide a specialized Layer-2 daemon connected to `tarcoind` RPC / ZMQ.
    - Support channel establishment, HTLC generation, and state persistence.
 
-3. **Phase 3: Wallet Integration**
-   - Embed instant Lightning payment support into Tarcoin web and desktop wallets.
+3. **Phase 3: Wallet Integration (Completed)**
+   - Embed instant Lightning payment support into Tarcoin web, mobile, and desktop wallets.
    - Generate standard `lntar` QR codes for sub-second point-of-sale payments.
