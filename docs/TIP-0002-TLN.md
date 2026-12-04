@@ -4,7 +4,7 @@
 - **TIP Number:** 0002
 - **Title:** Tarcoin Lightning Network (TLN) Specification
 - **Author:** Tarcoin Core Developers
-- **Status:** Draft
+- **Status:** Active (Live on Mainnet)
 - **Type:** Standards Track (Layer-2 / Off-Chain Consensus)
 - **Created:** 2026-11-10
 - **Requires:** BIP-141 (SegWit), BIP-65 (CLTV), BIP-112 (CSV), BIP-173 (Bech32)
