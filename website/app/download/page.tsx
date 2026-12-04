@@ -31,7 +31,7 @@ const downloads: Download[] = [
     desc: "100% Censorship-Resistant • Access via Tor Browser without DNS",
     file: "http://ipgjxmhpfgtjgenlx6xuwxd4mrvk6usvilqcs5l3ezg6lqexvnl5z7yd.onion",
     size: "Tor v3",
-    version: "v1.4.5",
+    version: "v1.4.6",
     source: "external",
   },
   {
@@ -41,7 +41,7 @@ const downloads: Download[] = [
     desc: "No install required · Works on iOS, Android, Windows, Mac",
     file: "https://my-wallet.tarcoin.org",
     size: "PWA App",
-    version: "v1.4.5",
+    version: "v1.4.6",
     source: "external",
   },
   {
@@ -50,8 +50,8 @@ const downloads: Download[] = [
     icon: "📱",
     desc: "Android 8.0+ · APK direct download for mobile devices",
     file: "tarcoin-wallet.apk",
-    size: "~13 MB",
-    version: "v1.4.5",
+    size: "~11 MB",
+    version: "v1.4.6",
     source: "local",
   },
   {
