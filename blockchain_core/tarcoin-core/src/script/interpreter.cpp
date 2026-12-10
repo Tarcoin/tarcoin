@@ -13,6 +13,14 @@
 #include <tinyformat.h>
 #include <uint256.h>
 
+extern "C" {
+#include <crypto/mldsa87/mldsa_native_config.h>
+#include <crypto/mldsa87/mldsa_native.h>
+}
+
+// TIP-0003 domain-separation context for ML-DSA-87 signatures (FIPS 204 ctx string).
+static const unsigned char TIP3_MLDSA_CTX[] = "TARCOIN-TIP0003-MLDSA87";
+
 typedef std::vector<unsigned char> valtype;
 
 namespace {
@@ -1742,6 +1750,22 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
 }
 
 template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckMLDSASignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, const CScript& scriptCode) const
+{
+    if (sig.size() != MLDSA87_BYTES || pubkey.size() != MLDSA87_PUBLICKEYBYTES) return false;
+
+    // Witness sighashes commit to the spent amount.
+    if (amount < 0) return HandleMissingData(m_mdb);
+
+    // BIP143-style sighash over the input being spent (SIGHASH_ALL). The signature therefore
+    // commits to this exact transaction, input, amount and outputs.
+    uint256 sighash = SignatureHash(scriptCode, *txTo, nIn, SIGHASH_ALL, amount, SigVersion::WITNESS_V0, this->txdata, &m_sighash_cache);
+
+    return PQCP_MLDSA_NATIVE_MLDSA87_verify(sig.data(), sighash.begin(), sighash.size(),
+                                            TIP3_MLDSA_CTX, sizeof(TIP3_MLDSA_CTX) - 1, pubkey.data()) == 0;
+}
+
+template <class T>
 bool GenericTransactionSignatureChecker<T>::CheckLockTime(const CScriptNum& nLockTime) const
 {
     // There are two kinds of nLockTime: lock-by-blockheight
@@ -1987,6 +2011,33 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             }
             return set_success(serror);
         }
+    } else if (witversion == 2 && program.size() == 32 && !is_p2sh && (flags & SCRIPT_VERIFY_TIP3_MLDSA)) {
+        // TIP-0003: Witness v2 post-quantum ML-DSA-87 (alg_id = 0x03).
+        // Only enforced when SCRIPT_VERIFY_TIP3_MLDSA is set (Regtest for now); otherwise witness v2
+        // keeps its BIP141 anyone-can-spend upgrade-hook behaviour below.
+        // witness: [ <signature (4627 bytes)>, <alg_id (1 byte) || pubkey (2592 bytes)> ]
+        if (stack.size() != 2) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+        const valtype& sig = stack[0];
+        const valtype& alg_and_pk = stack[1];
+        if (alg_and_pk.size() != 1 + MLDSA87_PUBLICKEYBYTES || alg_and_pk[0] != 0x03 || sig.size() != MLDSA87_BYTES) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+        // The program must commit to SHA256(alg_id || pubkey).
+        uint256 pk_hash;
+        CSHA256().Write(alg_and_pk.data(), alg_and_pk.size()).Finalize(pk_hash.begin());
+        if (memcmp(pk_hash.begin(), program.data(), 32) != 0) {
+            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+        }
+        // scriptCode is the witness v2 scriptPubKey itself: OP_2 <32-byte program>.
+        CScript scriptCode;
+        scriptCode << OP_2 << program;
+        const std::span<const unsigned char> pubkey{alg_and_pk.data() + 1, MLDSA87_PUBLICKEYBYTES};
+        if (!checker.CheckMLDSASignature(sig, pubkey, scriptCode)) {
+            return set_error(serror, SCRIPT_ERR_EVAL_FALSE);
+        }
+        return set_success(serror);
     } else if (!is_p2sh && CScript::IsPayToAnchor(witversion, program)) {
         return true;
     } else {
@@ -2190,6 +2241,7 @@ const std::map<std::string, script_verify_flag_name>& ScriptFlagNamesToEnum()
         FLAG_NAME(DISCOURAGE_UPGRADABLE_PUBKEYTYPE),
         FLAG_NAME(DISCOURAGE_OP_SUCCESS),
         FLAG_NAME(DISCOURAGE_UPGRADABLE_TAPROOT_VERSION),
+        FLAG_NAME(TIP3_MLDSA),
     };
 #undef FLAG_NAME
     return g_names_to_enum;

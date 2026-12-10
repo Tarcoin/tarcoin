@@ -9,7 +9,13 @@
 #include <consensus/amount.h>
 #include <consensus/validation.h>
 #include <core_io.h>
+#include <crypto/sha256.h>
 #include <index/txindex.h>
+
+extern "C" {
+#include <crypto/mldsa87/mldsa_native_config.h>
+#include <crypto/mldsa87/mldsa_native.h>
+}
 #include <key_io.h>
 #include <node/blockstorage.h>
 #include <node/coin.h>
@@ -2157,6 +2163,117 @@ RPCMethod descriptorprocesspsbt()
     };
 }
 
+static RPCMethod tip3_genaddress()
+{
+    return RPCMethod{
+        "tip3_genaddress",
+        "Generates a TIP-0003 ML-DSA-87 post-quantum keypair and Bech32m Witness v2 address (rtar1z... on Regtest).\n",
+        {},
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::STR, "address", "Bech32m Witness v2 address"},
+                {RPCResult::Type::STR_HEX, "pubkey", "ML-DSA-87 public key (2592 bytes hex)"},
+                {RPCResult::Type::STR_HEX, "privkey", "ML-DSA-87 secret key (4896 bytes hex)"},
+                {RPCResult::Type::STR_HEX, "scriptPubKey", "Witness v2 scriptPubKey hex"},
+            }
+        },
+        RPCExamples{HelpExampleCli("tip3_genaddress", "")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    std::vector<uint8_t> pk(MLDSA87_PUBLICKEYBYTES);
+    std::vector<uint8_t> sk(MLDSA87_SECRETKEYBYTES);
+    if (PQCP_MLDSA_NATIVE_MLDSA87_keypair(pk.data(), sk.data()) != 0) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "ML-DSA-87 keypair generation failed");
+    }
+    std::vector<uint8_t> alg_and_pk;
+    alg_and_pk.reserve(1 + MLDSA87_PUBLICKEYBYTES);
+    alg_and_pk.push_back(0x03);
+    alg_and_pk.insert(alg_and_pk.end(), pk.begin(), pk.end());
+
+    uint256 pk_hash;
+    CSHA256().Write(alg_and_pk.data(), alg_and_pk.size()).Finalize(pk_hash.begin());
+    std::vector<unsigned char> prog(pk_hash.begin(), pk_hash.end());
+
+    CScript spk;
+    spk << OP_2 << prog;
+
+    UniValue res(UniValue::VOBJ);
+    res.pushKV("address", EncodeDestination(WitnessUnknown{2, prog}));
+    res.pushKV("pubkey", HexStr(pk));
+    res.pushKV("privkey", HexStr(sk));
+    res.pushKV("scriptPubKey", HexStr(spk));
+    return res;
+},
+    };
+}
+
+static RPCMethod tip3_signtx()
+{
+    return RPCMethod{
+        "tip3_signtx",
+        "Signs a raw transaction input spending a TIP-0003 ML-DSA-87 Witness v2 output.\n",
+        {
+            {"hexstring", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The transaction hex string"},
+            {"vin_index", RPCArg::Type::NUM, RPCArg::Optional::NO, "Input index to sign"},
+            {"amount", RPCArg::Type::AMOUNT, RPCArg::Optional::NO, "Input amount in TAR"},
+            {"privkey", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "ML-DSA-87 secret key hex"},
+            {"pubkey", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "ML-DSA-87 public key hex"},
+        },
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::STR_HEX, "hex", "Signed transaction hex"},
+                {RPCResult::Type::BOOL, "complete", "Whether signing succeeded"},
+            }
+        },
+        RPCExamples{HelpExampleCli("tip3_signtx", "\"hex\" 0 50 \"sk_hex\" \"pk_hex\"")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    CMutableTransaction mtx;
+    if (!DecodeHexTx(mtx, request.params[0].get_str(), true, true)) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed");
+    }
+    unsigned int nIn = request.params[1].getInt<unsigned int>();
+    if (nIn >= mtx.vin.size()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "vin_index out of range");
+    }
+    CAmount amount = AmountFromValue(request.params[2]);
+    std::vector<unsigned char> sk = ParseHex(request.params[3].get_str());
+    std::vector<unsigned char> pk = ParseHex(request.params[4].get_str());
+    if (sk.size() != MLDSA87_SECRETKEYBYTES || pk.size() != MLDSA87_PUBLICKEYBYTES) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid ML-DSA-87 key length");
+    }
+
+    std::vector<unsigned char> alg_and_pk;
+    alg_and_pk.reserve(1 + MLDSA87_PUBLICKEYBYTES);
+    alg_and_pk.push_back(0x03);
+    alg_and_pk.insert(alg_and_pk.end(), pk.begin(), pk.end());
+
+    uint256 pk_hash;
+    CSHA256().Write(alg_and_pk.data(), alg_and_pk.size()).Finalize(pk_hash.begin());
+    CScript scriptCode;
+    scriptCode << OP_2 << std::vector<unsigned char>(pk_hash.begin(), pk_hash.end());
+
+    uint256 sighash = SignatureHash(scriptCode, mtx, nIn, SIGHASH_ALL, amount, SigVersion::WITNESS_V0);
+    static const unsigned char TIP3_CTX[] = "TARCOIN-TIP0003-MLDSA87";
+    std::vector<uint8_t> sig(MLDSA87_BYTES);
+    if (PQCP_MLDSA_NATIVE_MLDSA87_signature(sig.data(), sighash.begin(), sighash.size(), TIP3_CTX, sizeof(TIP3_CTX) - 1, sk.data()) != 0) {
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "ML-DSA-87 signing failed");
+    }
+
+    mtx.vin[nIn].scriptWitness.stack.clear();
+    mtx.vin[nIn].scriptWitness.stack.push_back(std::move(sig));
+    mtx.vin[nIn].scriptWitness.stack.push_back(std::move(alg_and_pk));
+
+    UniValue res(UniValue::VOBJ);
+    res.pushKV("hex", EncodeHexTx(CTransaction(mtx)));
+    res.pushKV("complete", true);
+    return res;
+},
+    };
+}
+
 void RegisterRawTransactionRPCCommands(CRPCTable& t)
 {
     static const CRPCCommand commands[]{
@@ -2175,6 +2292,8 @@ void RegisterRawTransactionRPCCommands(CRPCTable& t)
         {"rawtransactions", &descriptorprocesspsbt},
         {"rawtransactions", &joinpsbts},
         {"rawtransactions", &analyzepsbt},
+        {"rawtransactions", &tip3_genaddress},
+        {"rawtransactions", &tip3_signtx},
     };
     for (const auto& c : commands) {
         t.appendCommand(c.name, &c);

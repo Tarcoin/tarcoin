@@ -232,6 +232,11 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
             state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs", strprintf("input %u script unknown", i));
             return state;
         } else if (whichType == TxoutType::WITNESS_UNKNOWN) {
+            int witver = -1;
+            std::vector<unsigned char> witprog;
+            if (prev.scriptPubKey.IsWitnessProgram(witver, witprog) && witver == 2 && witprog.size() == 32) {
+                continue;
+            }
             // WITNESS_UNKNOWN failures are typically also caught with a policy
             // flag in the script interpreter, but it can be helpful to catch
             // this type of NONSTANDARD transaction earlier in transaction

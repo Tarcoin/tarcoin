@@ -106,6 +106,14 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
+        // TIP-0003: ML-DSA-87 post-quantum Witness v2 (BIP-9 >= 95% threshold)
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nStartTime = 1797292800; // Dec 15, 2026 UTC
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nTimeout = 1828828800;   // Dec 15, 2027 UTC
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].threshold = 1916; // 95% of 2016
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].period = 2016;
+
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{}; // 938343
 
@@ -209,6 +217,14 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1512; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
+        // TIP-0003: Always active on Testnet (Phase 2)
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].threshold = 1512;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].period = 2016;
+
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
 
@@ -221,10 +237,10 @@ public:
         m_assumed_blockchain_size = 0;
         m_assumed_chain_state_size = 0;
 
-        genesis = CreateGenesisBlock(1748304000, 21985, 0x1f00ffff, 1, 0 * COIN);
+        genesis = CreateGenesisBlock(1748304000, 134991, 0x1f00ffff, 1, 0 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
-        // TARCOIN testnet genesis - hash computed from TARCOIN parameters
-        //assert(genesis.hashMerkleRoot == uint256{"1fa777a38f96e44bb26591573ed2b22d5b40d7a63067201a40ad3b214152b749"});
+        assert(consensus.hashGenesisBlock == uint256{"00008ce9b31d5b4008ef9137b958dd198029f9c63c7d9f7784791829769bd587"});
+        assert(genesis.hashMerkleRoot == uint256{"eaf980618b3cde94360d83c4937c3bcebcba7cc1db9f3276eb8b180da3a2e921"});
 
         vFixedSeeds.clear();
         vSeeds.clear();
@@ -289,6 +305,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1512; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
+
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].threshold = 1512;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].period = 2016;
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{}; // 123613
@@ -416,6 +439,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
 
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].threshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].period = 2016;
+
         // message start is defined as the first 4 bytes of the sha256d of the block script
         HashWriter h{};
         h << consensus.signet_challenge;
@@ -484,6 +514,14 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 108; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 144; // Faster than normal for regtest (144 instead of 2016)
+
+        // TIP-0003: Always active on Regtest (Phase 1)
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].threshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TIP3_MLDSA].period = 144;
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};

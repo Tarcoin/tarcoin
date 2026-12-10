@@ -1255,6 +1255,8 @@ function walletCard(m, d){
         (odds && odds.netShare != null ? '<span class="chip">Of network <b>' + odds.netShare.toFixed(3) + "%</b></span>" : "") +
         '<span class="chip">Blocks <b>' + (blocks ? blocks.count : 0) + "</b></span>" +
         '<span class="chip">Last share <b>' + agoCell(w.lastSeen) + "</b></span>" +
+        (w.bestRecentShare ? '<span class="chip">Best recent share <b>' + fmtNum(Math.round(w.bestRecentShare)) + "</b></span>" : "") +
+        (w.bestAllTimeShare ? '<span class="chip">Best all-time share <b>' + fmtNum(Math.round(w.bestAllTimeShare)) + "</b></span>" : "") +
         sessionChip +
       "</div>" +
       (lk ? '<div class="label" style="margin:15px 0 0">Luck <span class="badge ' +

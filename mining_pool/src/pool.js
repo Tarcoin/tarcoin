@@ -762,6 +762,17 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
     const header = buildBlockHeader(finalVersion, t.prevHashBE, merkleRoot.toString('hex'), nTime, t.nBits, nonce);
     const headerHash = sha256d(header);
 
+    // Compute exact share difficulty from headerHash (little-endian 256-bit)
+    let shareDiff = worker.difficulty || 1;
+    try {
+      const hashBig = BigInt('0x' + Buffer.from(headerHash).reverse().toString('hex'));
+      if (hashBig > 0n) {
+        const DIFF1 = 0x00000000ffff0000000000000000000000000000000000000000000000000000n;
+        shareDiff = Number(DIFF1 / hashBig);
+      }
+    } catch (_) {}
+    if (shareDiff > (worker.bestRecentShare || 0)) worker.bestRecentShare = shareDiff;
+
     worker.validShares++;
     worker.shares++;
     worker.lastSeen = Date.now();
@@ -795,6 +806,14 @@ async function handleSoloSubmit(socket, message, workerName, extraNonce1) {
         const today = new Date().toISOString().split('T')[0];
         await redis.sAdd(`miner:uptime:${wallet}`, today);
         await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
+
+        // --- BEST ALL-TIME SHARE TRACKING ---
+        if (shareDiff > 0) {
+          const prevBest = parseFloat((await redis.hGet('solo:best_share', wallet)) || '0');
+          if (shareDiff > prevBest) {
+            await redis.hSet('solo:best_share', wallet, shareDiff.toString());
+          }
+        }
       })().catch((err) => {
         console.warn('[SOLO] Background Redis tracking error:', err.message);
       });
@@ -866,6 +885,15 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
 
     // Compute SHA256d of the header
     const headerHash = sha256d(header);
+    let shareDiff = worker.difficulty || 1;
+    try {
+      const hashBig = BigInt('0x' + Buffer.from(headerHash).reverse().toString('hex'));
+      if (hashBig > 0n) {
+        const DIFF1 = 0x00000000ffff0000000000000000000000000000000000000000000000000000n;
+        shareDiff = Number(DIFF1 / hashBig);
+      }
+    } catch (_) {}
+    if (shareDiff > (worker.bestRecentShare || 0)) worker.bestRecentShare = shareDiff;
 
     worker.validShares++;
     worker.shares++;
@@ -899,6 +927,14 @@ async function handleSubmit(socket, message, workerName, extraNonce1) {
         const today = new Date().toISOString().split('T')[0];
         await redis.sAdd(`miner:uptime:${wallet}`, today);
         await redis.expire(`miner:uptime:${wallet}`, 86400 * 14); // Keep for 14 days
+
+        // --- BEST ALL-TIME SHARE TRACKING ---
+        if (shareDiff > 0) {
+          const prevBest = parseFloat((await redis.hGet('solo:best_share', wallet)) || '0');
+          if (shareDiff > prevBest) {
+            await redis.hSet('solo:best_share', wallet, shareDiff.toString());
+          }
+        }
       })().catch((err) => {
         console.warn('[POOL] Background Redis tracking error:', err.message);
       });
@@ -1156,7 +1192,7 @@ async function refreshBlockTemplate() {
       const rewardBuf = Buffer.alloc(8);
       rewardBuf.writeBigUInt64LE(BigInt(blockReward), 0);
       
-      const poolScriptPubKey = '00140de17bfae2199542aefe26f3dc8d0bd475475e31';
+      const poolScriptPubKey = '0014fa5671fdf4f649f6172cb0029c18cefd947fcf23';
       const rewardOutput = rewardBuf.toString('hex') + encodeVarInt(poolScriptPubKey.length / 2) + poolScriptPubKey;
 
       let witnessOutput = '';
@@ -1393,8 +1429,8 @@ async function processPayouts() {
 
     console.log(`Calculating payouts for ${totalShares} shares across ${Object.keys(workerShares).length} workers.`);
 
-    // Reserve 0.1 TAR for network transaction fees
-    const sendableBalance = balance - 0.1;
+    // Reserve 5 TAR for network transaction fees (handles multi-input/multi-output sendmany batches)
+    const sendableBalance = balance - 5;
 
     // 3. Calculate proportions
     const feeWallet = process.env.FEE_WALLET || poolState.poolWallet;
@@ -1793,13 +1829,20 @@ cron.schedule('0 * * * *', processPayouts);
   app.get('/api/solo/stats', async (req, res) => {
     try {
       // 1. Build solo workers from live soloState
+      const bestAllTimeMap = redis ? await redis.hGetAll('solo:best_share').catch(() => ({})) : {};
       const workers = {};
       for (const [name, miner] of soloState.miners.entries()) {
         const wallet = parseMinerWorker(name).wallet;
-        if (!workers[wallet]) workers[wallet] = { shares: 0, lastSeen: 0, difficulty: 0 };
+        if (!workers[wallet]) {
+          const allTime = parseFloat(bestAllTimeMap[wallet] || bestAllTimeMap[wallet.toLowerCase()] || '0');
+          workers[wallet] = { shares: 0, lastSeen: 0, difficulty: 0, hashrate: 0, bestRecentShare: 0, bestAllTimeShare: allTime };
+        }
         workers[wallet].shares += miner.validShares || 0;
+        workers[wallet].hashrate += (Date.now() - miner.lastSeen < 600000) ? minerHashrate(miner) : 0;
+        if ((miner.bestRecentShare || 0) > workers[wallet].bestRecentShare) workers[wallet].bestRecentShare = miner.bestRecentShare;
+        if (workers[wallet].bestRecentShare > workers[wallet].bestAllTimeShare) workers[wallet].bestAllTimeShare = workers[wallet].bestRecentShare;
         if (miner.lastSeen > workers[wallet].lastSeen) workers[wallet].lastSeen = miner.lastSeen;
-        workers[wallet].difficulty = miner.difficulty || 0;
+        if ((miner.difficulty || 0) > workers[wallet].difficulty) workers[wallet].difficulty = miner.difficulty || 0;
       }
 
       // 2. Fetch recent solo blocks

@@ -19,6 +19,7 @@ add_library(bitcoin_crypto STATIC EXCLUDE_FROM_ALL
   sha3.cpp
   sha512.cpp
   siphash.cpp
+  mldsa87/mldsa_native.c
   ../support/cleanse.cpp
   ../support/lockedpool.cpp
 )
@@ -26,6 +27,11 @@ add_library(bitcoin_crypto STATIC EXCLUDE_FROM_ALL
 target_link_libraries(bitcoin_crypto
   PRIVATE
     core_interface
+)
+
+target_include_directories(bitcoin_crypto
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/mldsa87
 )
 
 if(HAVE_SSE41)

@@ -9,6 +9,8 @@ const footerLinks = {
     { name: "Whitepaper", href: "/whitepaper" },
     { name: "wTAR (DeFi Gateway)", href: "/wtar" },
     { name: "QuickSwap DEX", href: "https://dapp.quickswap.exchange/swap?type=best&from=0xc2132D05D31c914a87C6611C10748AEb04B58e8F&to=0x92204EA1106fb83025aF2435f2A0bE2eFFB83e80&chainId=137" },
+    { name: "Xendris (TAR/USDT)", href: "https://xendris.com/trade/TAR-USDT" },
+    { name: "NestEx (TAR/USDT)", href: "https://trade.nestex.one/spot/tar" },
     { name: "DexScreener Chart", href: "https://dexscreener.com/polygon/0x92204ea1106fb83025af2435f2a0be2effb83e80" },
     { name: "Network Status", href: "/network" },
     { name: "Rich List", href: "/richlist" },
