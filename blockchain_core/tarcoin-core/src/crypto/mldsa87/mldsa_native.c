@@ -7,7 +7,14 @@ int randombytes(uint8_t *out, size_t outlen) {
     BCryptGenRandom(NULL, out, (ULONG)outlen, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
     return 0;
 }
+#elif defined(__APPLE__)
+#include <stdlib.h>
+int randombytes(uint8_t *out, size_t outlen) {
+    arc4random_buf(out, outlen);
+    return 0;
+}
 #else
+#include <sys/types.h>
 #include <sys/random.h>
 int randombytes(uint8_t *out, size_t outlen) {
     while (outlen > 0) {
