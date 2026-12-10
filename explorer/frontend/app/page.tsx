@@ -623,6 +623,7 @@ export default function HomePage() {
   const prevTopHeight = useRef<number | null>(null);
 
   const [minFeeRate, setMinFeeRate] = useState<number>(0);
+  const [mempoolStatsCount, setMempoolStatsCount] = useState<number | null>(null);
 
   // ─ fetch blocks ─
   const fetchBlocks = useCallback(async () => {
@@ -670,6 +671,8 @@ export default function HomePage() {
       const data = await res.json();
       const rawMinFee = data.mempoolMinFee ?? data.minFeeRate ?? data.min_fee_rate ?? data.minfeerate ?? 0;
       if (rawMinFee > 0) setMinFeeRate(rawMinFee * 100000);
+      const countVal = data.size ?? data.count ?? data.txCount ?? data.total;
+      if (typeof countVal === 'number') setMempoolStatsCount(countVal);
     } catch { /* ignore */ }
   }, []);
 
@@ -713,7 +716,7 @@ export default function HomePage() {
   const blockHeight = stats.blocks ?? stats.blockHeight ?? (blocks[0]?.height ?? 0);
   const hashrate = stats.hashrate ?? 0;
   const difficulty = stats.difficulty ?? (blocks[0]?.difficulty ?? 0);
-  const mempoolCount = (stats as any).mempool?.count ?? stats.mempoolCount ?? txs.length ?? 0;
+  const mempoolCount = mempoolStatsCount ?? (stats as any).mempool?.count ?? stats.mempoolCount ?? txs.length ?? 0;
   const RESERVE = 10_000_000_000;
   const rawCirc = stats.circulating ?? stats.circulatingSupply ?? 0;
   const circulatingSupply = rawCirc > (RESERVE + 1_000_000) ? rawCirc - RESERVE : rawCirc;

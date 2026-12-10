@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import Link from "next/link";
 import { useState } from "react";
 
-const VERSION = "v1.4.1";
+const VERSION = "v2.0.0";
 const GITHUB_REPO        = `https://github.com/Tarcoin/tarcoin`;
 const GITHUB_RELEASE     = `https://github.com/Tarcoin/tarcoin/releases/tag/${VERSION}`;
 const GITHUB_RELEASE_DL  = `https://github.com/Tarcoin/tarcoin/releases/download/${VERSION}`;
@@ -31,7 +31,7 @@ const downloads: Download[] = [
     desc: "100% Censorship-Resistant • Access via Tor Browser without DNS",
     file: "http://ipgjxmhpfgtjgenlx6xuwxd4mrvk6usvilqcs5l3ezg6lqexvnl5z7yd.onion",
     size: "Tor v3",
-    version: "v1.4.6",
+    version: "v2.0.0",
     source: "external",
   },
   {
@@ -41,7 +41,7 @@ const downloads: Download[] = [
     desc: "No install required · Works on iOS, Android, Windows, Mac",
     file: "https://my-wallet.tarcoin.org",
     size: "PWA App",
-    version: "v1.4.6",
+    version: "v2.0.0",
     source: "external",
   },
   {
@@ -51,7 +51,7 @@ const downloads: Download[] = [
     desc: "Android 8.0+ · APK direct download for mobile devices",
     file: "tarcoin-wallet.apk",
     size: "~11 MB",
-    version: "v1.4.6",
+    version: "v2.0.0",
     source: "local",
   },
   {

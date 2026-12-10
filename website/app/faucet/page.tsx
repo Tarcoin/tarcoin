@@ -113,6 +113,13 @@ export default function FaucetPage() {
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <Link 
+                href="https://xendris.com/trade/TAR-USDT" 
+                target="_blank"
+                className="cyber-button py-3 px-6 font-orbitron font-bold text-sm tracking-wider text-emerald-400 border border-emerald-400/40 hover:bg-emerald-400/10 transition-all"
+              >
+                Trade on Xendris 🚀
+              </Link>
+              <Link 
                 href="https://trade.nestex.one/spot/tar" 
                 target="_blank"
                 className="cyber-button py-3 px-6 font-orbitron font-bold text-sm tracking-wider text-tarcoin-cyan border border-tarcoin-cyan/40 hover:bg-tarcoin-cyan/10 transition-all"

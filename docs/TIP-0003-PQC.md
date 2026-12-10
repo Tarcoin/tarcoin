@@ -18,7 +18,7 @@ TIP-0003 specifies a backward-compatible, **soft-fork upgrade path** introducing
 Key design goals:
 * **Opt-In Migration:** Existing `P2WPKH` (`tar1q...`) and `P2PKH` (`T...`) addresses remain 100% valid with zero forced migration.
 * **Zero Mining Disruption:** Tarcoin's `SHA-256d` Proof-of-Work remains unchanged; ASIC and Bitaxe miners continue operating normally.
-* **Standards-Aligned:** Uses finalized NIST Post-Quantum Cryptography standard **FIPS 204 (`ML-DSA-44` / `ML-DSA-65`)**.
+* **Standards-Aligned:** Uses finalized NIST Post-Quantum Cryptography standard **FIPS 204 (`ML-DSA-44` / `ML-DSA-65` / `ML-DSA-87`)**.
 * **TNS-1 Compatible:** Existing `.tar` domains (TIP-0001) can point to Witness v2 quantum-safe addresses without modifying Layer-1 naming records.
 
 ---
@@ -51,6 +51,7 @@ Addresses are encoded with **Bech32m (BIP-350)** using Tarcoin's native human-re
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | NIST FIPS 204 `ML-DSA-44` | `1,312 bytes` | `2,420 bytes` | NIST Category 2 (~128-bit PQ) |
 | `0x02` | NIST FIPS 204 `ML-DSA-65` | `1,952 bytes` | `3,309 bytes` | NIST Category 3 (~192-bit PQ) |
+| `0x03` | NIST FIPS 204 `ML-DSA-87` | `2,592 bytes` | `4,627 bytes` | NIST Category 5 (~256-bit PQ) |
 
 ### 3.3. Witness Stack & Validation
 

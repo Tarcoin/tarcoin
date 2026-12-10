@@ -20,6 +20,7 @@
 #include <qt/optionsdialog.h>
 #include <qt/optionsmodel.h>
 #include <qt/platformstyle.h>
+#include <qt/pqvaultdialog.h>
 #include <qt/rpcconsole.h>
 #include <qt/utilitydialog.h>
 
@@ -580,6 +581,20 @@ void BitcoinGUI::createMenuBar()
     dnsLookupAction->setStatusTip(tr("Explore registered .tar domains on the TARCOIN network"));
     connect(dnsLookupAction, &QAction::triggered, [] {
         QDesktopServices::openUrl(QUrl("https://tarcoin.org/explorer"));
+    });
+
+    QMenu* pqMenu = appMenuBar->addMenu(tr("&Quantum Vault"));
+    QAction* pqVaultAction = pqMenu->addAction(tr("&Quantum-Safe Vault (tar1z...)"));
+    pqVaultAction->setStatusTip(tr("Generate and manage TIP-0003 ML-DSA-87 post-quantum (tar1z...) addresses"));
+    connect(pqVaultAction, &QAction::triggered, this, [this] {
+        auto* dlg = new PqVaultDialog(m_node, this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+#ifdef ENABLE_WALLET
+        if (walletFrame && walletFrame->currentWalletModel()) {
+            dlg->setActiveWalletName(walletFrame->currentWalletModel()->getWalletName());
+        }
+#endif
+        dlg->show();
     });
 
     QMenu* window_menu = appMenuBar->addMenu(tr("&Window"));
