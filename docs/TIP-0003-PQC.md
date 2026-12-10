@@ -4,7 +4,7 @@
 - **TIP Number:** 0003
 - **Title:** Post-Quantum Cryptography (PQC) Opt-In Witness v2 Signatures
 - **Author:** Tarcoin Core Developers
-- **Status:** Draft
+- **Status:** Proposed (v2.0.0 Released — BIP-9 Mainnet Signaling Starts Dec 15, 2026; Active on Testnet & Regtest)
 - **Type:** Standards Track (Consensus / Soft Fork)
 - **Created:** 2026-12-04
 - **Requires:** BIP-141 (SegWit), BIP-350 (Bech32m), NIST FIPS 204 (ML-DSA)
@@ -81,6 +81,6 @@ Consensus validation rules (post-activation):
 
 ## 5. Rollout Roadmap
 
-1. **Phase 1 — Draft & Testnet Prototype (Current):** Publish TIP-0003 specification and benchmark `ML-DSA-44` verification in `tarcoind` on Regtest.
-2. **Phase 2 — Public Testnet (`ttar1z...`):** Activate Witness v2 on Tarcoin Testnet with reference CLI/Qt signing and TNS-1 resolution support.
-3. **Phase 3 — Mainnet Soft Fork:** Deploy via BIP-9 miner signaling (`>= 95%` threshold over a retarget window) with zero disruption to existing UTXOs or miners.
+1. **Phase 1 — Prototype & `ML-DSA-87` Core (Completed):** Published TIP-0003 specification, vendored NIST FIPS 204 `ML-DSA-87` (`mldsa-native`) in `tarcoind`, and verified Witness v2 spends on Regtest.
+2. **Phase 2 — Public Testnet, Qt, Mobile & TNS (Completed):** Activated Witness v2 (`ttar1z...`) on Testnet and shipped native `tar1z...` support across `tarcoin-qt v2.0.0`, `my-wallet v2.0.0`, TNS-1 (`.tar`), and Bridge.
+3. **Phase 3 — Mainnet Soft Fork (In Progress — v2.0.0 Released):** Deploy via BIP-9 miner signaling (`bit 3`, `>= 95%` / `1,916` of `2,016` blocks, starting **Dec 15, 2026 00:00 UTC**) with zero disruption to existing UTXOs or miners.
