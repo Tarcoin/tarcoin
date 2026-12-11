@@ -42,7 +42,7 @@ function WhitepaperHero() {
         >
           <span className="w-2 h-2 rounded-full bg-tarcoin-gold animate-pulse" />
           <span className="text-xs font-orbitron text-tarcoin-gold tracking-[0.2em] uppercase">
-            Technical Whitepaper v1.2.2 · Mainnet Live · Mining Active ⛏️
+            Technical Whitepaper v2.0.0 · Mainnet Live · Mining Active ⛏️
           </span>
         </motion.div>
 
@@ -66,7 +66,7 @@ function WhitepaperHero() {
           A UTXO-Based Decentralized Blockchain Network —
           <br />
           <span className="text-tarcoin-gold/90">
-            SHA256d Proof-of-Work · UTXO · secp256k1 · SegWit · 50B Fixed Supply
+            SHA256d Proof-of-Work · UTXO · SegWit · ML-DSA-87 (PQC) · TNS-1 (.tar) · 50B Fixed Supply
           </span>
         </motion.p>
 
@@ -78,9 +78,10 @@ function WhitepaperHero() {
           className="flex flex-wrap justify-center gap-4 mb-10"
         >
           {[
-            { label: "Version", value: "1.0.0" },
+            { label: "Version", value: "2.0.0" },
             { label: "Status", value: "Mining ✓" },
-            { label: "Date", value: "June 2026" },
+            { label: "Launched", value: "June 2026" },
+            { label: "Updated", value: "Dec 2026" },
             { label: "License", value: "MIT" },
             { label: "Genesis", value: "0000e37e..." },
           ].map((s) => (
@@ -405,11 +406,11 @@ const securityFeatures = [
     icon: "🔗",
   },
   {
-    title: "Wallet Security",
+    title: "Wallet & Post-Quantum Security",
     items: [
-      "AES-256 encrypted wallet.dat",
-      "BIP39/BIP32 mnemonic seed phrases",
-      "Passphrase protection",
+      "NIST Category 5 ML-DSA-87 Post-Quantum Vaults (TIP-0003, tar1z...)",
+      "AES-256 encrypted wallet.dat & BIP39/BIP32 seed phrases",
+      "Layer-1 TNS-1 (.tar) on-chain identity resolution",
       "Offline transaction signing (cold storage)",
     ],
     icon: "🔐",
@@ -803,13 +804,13 @@ function PDFPreviewSection() {
             </div>
 
             <h3 className="text-xl font-orbitron font-bold text-white mb-2">
-              TARCOIN_WHITEPAPER_v1.0.0.pdf
+              TARCOIN_WHITEPAPER.pdf
             </h3>
             <p className="text-sm text-gray-400 font-space mb-2">
-              Version 1.0.0 · June 2026 · 13 Sections · ~2.2 MB
+              Version 2.0.0 · Updated Dec 2026 (Launched June 2026) · 14 Sections · ~3.8 MB
             </p>
             <p className="text-xs text-gray-500 font-mono mb-8">
-              SHA256d · UTXO · secp256k1 · SegWit · 50B Supply · ASIC Mining · ✅ All 30 Milestones Complete
+              SHA256d · UTXO · SegWit · ML-DSA-87 (PQC) · TNS-1 (.tar) · 50B Supply · ✅ All 30 Milestones Complete
             </p>
 
             <div className="flex flex-wrap justify-center gap-4">
@@ -963,7 +964,7 @@ export default function WhitepaperPage() {
       <footer className="border-t border-tarcoin-gold/10 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <p className="text-xs text-gray-500 font-space">
-            TARCOIN — Technical Whitepaper v1.2.2 · June 2026 · Released under the MIT License
+            TARCOIN — Technical Whitepaper v2.0.0 · Launched June 2026 · Updated Dec 2026 · Released under the MIT License
           </p>
           <p className="text-[10px] text-gray-600 font-space mt-1">
             This whitepaper is for informational purposes only and does not constitute financial advice.

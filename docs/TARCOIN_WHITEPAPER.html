@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TARCOIN Technical Whitepaper v1.0.0</title>
+  <title>TARCOIN Technical Whitepaper v2.0.0</title>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
   <style>
     :root {
@@ -687,11 +687,11 @@
   <div class="cover-meta">
     <div class="cover-meta-item">
       <div class="cover-meta-label">Version</div>
-      <div class="cover-meta-value">1.0.0</div>
+      <div class="cover-meta-value">2.0.0</div>
     </div>
     <div class="cover-meta-item">
-      <div class="cover-meta-label">Published</div>
-      <div class="cover-meta-value">June 2026</div>
+      <div class="cover-meta-label">Launched / Updated</div>
+      <div class="cover-meta-value">Jun / Dec 2026</div>
     </div>
     <div class="cover-meta-item">
       <div class="cover-meta-label">Algorithm</div>
@@ -746,7 +746,8 @@
     <div class="toc-item"><div class="toc-num">09</div><div class="toc-label">Testing &amp; Audit</div></div>
     <div class="toc-item"><div class="toc-num">10</div><div class="toc-label">✅ Launch Checklist</div></div>
     <div class="toc-item"><div class="toc-num">11</div><div class="toc-label">Governance</div></div>
-    <div class="toc-item"><div class="toc-num">12</div><div class="toc-label">Conclusion &amp; References</div></div>
+    <div class="toc-item"><div class="toc-num">12</div><div class="toc-label">TNS-1 &amp; Post-Quantum (v2.0.0)</div></div>
+    <div class="toc-item"><div class="toc-num">13</div><div class="toc-label">Conclusion &amp; References</div></div>
   </div>
 
   <!-- ── ABSTRACT ── -->
@@ -1260,6 +1261,19 @@ Era 4:  Block 1,200,001–1,600,000│   6,250 TAR/block  │  ~7.6 yrs  │   2
 
   <div class="section-header" style="margin-top:28px;">
     <div class="section-number">SECTION 12</div>
+    <div class="section-title">Layer-1 Extensions (v2.0.0)</div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0;">🌐 Tarcoin Name System (TNS-1 / TIP-0001)</h3>
+    <p>Human-readable <code>.tar</code> identities anchored directly on Layer 1 via standardized <code>OP_RETURN</code> outputs, with native resolution inside Stratum mining pools, Qt Desktop, and Web/Mobile wallets.</p>
+    <h3>🛡️ Post-Quantum Security (TIP-0003 / ML-DSA-87)</h3>
+    <p>Tarcoin Core v2.0.0 introduces NIST Category 5 <strong>ML-DSA-87 (FIPS 204)</strong> post-quantum signatures natively on Layer 1 via a backwards-compatible <strong>BIP-9 soft fork</strong> (bit 3, 1,916 / 2,016 blocks lock-in), enabling quantum-safe <code>tar1z...</code> Bech32m vaults while keeping all existing <code>tar1q...</code> and <code>T...</code> addresses 100% compatible.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="section-header" style="margin-top:28px;">
+    <div class="section-number">SECTION 13</div>
     <div class="section-title">Conclusion</div>
   </div>
 
@@ -1290,7 +1304,10 @@ Era 4:  Block 1,200,001–1,600,000│   6,250 TAR/block  │  ~7.6 yrs  │   2
     <li>BIP 39 — Mnemonic Code for Generating Deterministic Keys</li>
     <li>BIP 141 — Segregated Witness (SegWit)</li>
     <li>BIP 173 — Bech32 Address Format</li>
+    <li>BIP 350 — Bech32m Address Format</li>
     <li>Dark Gravity Wave v3 (DGW v3) — Continuous Difficulty Adjustment Algorithm</li>
+    <li>NIST FIPS 204 — Module-Lattice-Based Digital Signature Standard (ML-DSA-87)</li>
+    <li>TIP-0001 (TNS-1) &amp; TIP-0003 (ML-DSA-87 Post-Quantum Soft Fork)</li>
   </ol>
 </div>
 
@@ -1298,7 +1315,7 @@ Era 4:  Block 1,200,001–1,600,000│   6,250 TAR/block  │  ~7.6 yrs  │   2
 <div class="footer">
   <div>
     <div class="footer-brand">TARCOIN [ TAR ]</div>
-    <div style="font-size:7.5pt;color:var(--text-muted);margin-top:4px;">Technical Whitepaper v1.0.0 — June 2026</div>
+    <div style="font-size:7.5pt;color:var(--text-muted);margin-top:4px;">Technical Whitepaper v2.0.0 — Launched June 2026 · Updated December 2026</div>
   </div>
   <div class="footer-note">Released under the MIT License.<br/>For informational purposes only. Not financial advice.</div>
 </div>

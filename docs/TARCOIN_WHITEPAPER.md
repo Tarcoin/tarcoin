@@ -1,9 +1,9 @@
 # TARCOIN Technical Whitepaper
 ## A UTXO-Based Decentralized Cryptocurrency Ecosystem Built on Battle-Tested Proof-of-Work Architecture
 
-**Version:** 1.0.0
-**Date:** June 2026
-**Status:** ✅ Live — Mainnet Running & Mining Active
+**Version:** 2.0.0 (Original Launch: June 2026 · Updated: December 2026)
+**Date:** June 2026 (v1.0.0) · December 2026 (v2.0.0)
+**Status:** ✅ Live — Mainnet Running, Mining Active & TIP-0003 Post-Quantum Ready
 
 ---
 
@@ -52,9 +52,9 @@ Everything else — validation logic, consensus engine, networking, mempool, wal
 | Component | Standard |
 |-----------|----------|
 | Hashing Algorithm | SHA256d (double SHA-256) |
-| Elliptic Curve | secp256k1 |
-| Signature Algorithm | ECDSA |
-| Address Format | Bech32 (SegWit) and Base58 (Legacy) |
+| Elliptic Curve / PQC | secp256k1 (Legacy/SegWit) + ML-DSA-87 (NIST FIPS 204 Post-Quantum, TIP-0003) |
+| Signature Algorithm | ECDSA + ML-DSA-87 (Post-Quantum, BIP-9 Soft Fork) |
+| Address Format | Bech32 (`tar1q...`), Bech32m PQC (`tar1z...`), and Base58 (`T...`) |
 | Merkle Trees | Binary Merkle (Bitcoin standard) |
 | Script Language | Bitcoin Script |
 
@@ -411,7 +411,24 @@ The ecosystem treasury of 10 billion TAR is allocated at genesis to a publicly v
 
 ---
 
-## 12. Conclusion
+## 12. Layer-1 Extensions (v2.0.0)
+
+### 12.1 Tarcoin Name System (TNS-1 / TIP-0001)
+
+TARCOIN natively supports human-readable `.tar` identities recorded directly on Layer 1 via standardized `OP_RETURN` outputs:
+- **Zero Custodianship:** Domain ownership and resolution are anchored on-chain without centralized DNS registries.
+- **Native Stratum & Wallet Integration:** Miners can point ASICs/Bitaxe workers directly to `yourname.tar` in Stratum settings, and wallets resolve `.tar` names to `tar1q...` or `tar1z...` addresses automatically.
+
+### 12.2 Post-Quantum Cryptography (TIP-0003 / ML-DSA-87)
+
+Introduced in **Tarcoin Core v2.0.0**, TIP-0003 adds NIST Category 5 **ML-DSA-87 (FIPS 204)** post-quantum signatures natively to Layer 1 via a backwards-compatible **BIP-9 soft fork** (`bit 3`, `1,916 / 2,016` blocks lock-in, signaling starting December 15, 2026 UTC):
+- **Quantum-Safe Vaults (`tar1z...`):** Native SegWit v1/Bech32m (`OP_1 <32-byte SHA256(ML-DSA-87 pubkey)>`) outputs verified in consensus by `tarcoind v2.0.0`.
+- **Full Backwards Compatibility:** Existing `tar1q...` and `T...` addresses remain 100% valid with zero forced migration.
+- **Unified Seed Derivation:** Web and mobile wallets derive ML-DSA-87 vaults deterministically alongside existing `m/84'/5050'/0'` accounts.
+
+---
+
+## 13. Conclusion
 
 TARCOIN represents a return to the foundational principles of decentralized cryptocurrency — a secure, permissionless, UTXO-based blockchain network that anyone can mine, use, or build upon. By preserving a battle-tested Proof-of-Work codebase while introducing a unique identity, custom supply parameters, and a complete ecosystem, TARCOIN provides a reliable foundation for long-term value storage and peer-to-peer transactions.
 
@@ -428,6 +445,9 @@ TARCOIN represents a return to the foundational principles of decentralized cryp
 5. BIP 141 — Segregated Witness (SegWit)
 6. BIP 173 — Bech32 Address Format
 7. Dark Gravity Wave v3 (DGW v3) — Continuous Difficulty Adjustment Algorithm
+8. BIP 350 — Bech32m Address Format
+9. NIST FIPS 204 — Module-Lattice-Based Digital Signature Standard (ML-DSA-87)
+10. TIP-0001 — Tarcoin Name System (TNS-1) & TIP-0003 — Post-Quantum ML-DSA-87 Soft Fork
 
 ---
 
