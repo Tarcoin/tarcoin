@@ -50,7 +50,7 @@ TARCOIN is built on the foundation of Bitcoin's security architecture. The follo
 - ❌ Centralized minting or inflation
 - ❌ Freeze or reversible transactions
 - ❌ Master wallet keys or custodial systems
-- ❌ Custom consensus logic or modified cryptography
+- ❌ Unaudited or proprietary cryptography (uses only Bitcoin Core standards + NIST FIPS 204 ML-DSA-87 via BIP-9 soft fork)
 - ❌ Centralized validator authority
 
 The blockchain becomes **immutable after launch** — exactly like Bitcoin. No individual or entity can modify the consensus rules post-deployment.
@@ -62,7 +62,7 @@ TARCOIN/
 ├── blockchain_core/       # Forked Bitcoin Core with TARCOIN parameters
 │   ├── chainparams.cpp    # Genesis block, network parameters, DNS seeds
 │   ├── amount.h           # Supply constants
-│   ├── validation.cpp     # Bitcoin validation (unchanged)
+│   ├── validation.cpp     # Bitcoin validation + TIP-0003 ML-DSA-87 BIP-9 soft fork
 │   └── README.md          # Build and development guide
 ├── website/               # Next.js official website (cyberpunk UI)
 ├── explorer/              # Blockchain explorer backend + frontend
